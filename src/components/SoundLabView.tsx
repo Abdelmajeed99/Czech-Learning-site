@@ -1,0 +1,500 @@
+import { useState } from 'react';
+import { Ear, Sparkles, Volume2 } from 'lucide-react';
+import {
+  CZECH_ALPHABET,
+  GOLDEN_RULES,
+  MINIMAL_PAIRS,
+  R_HACEK_STEPS,
+} from '../data/phonetics';
+import type { AlphabetEntry } from '../types';
+import { AudioButton } from './AudioButton';
+import { playFeedbackTone, speakCzech } from '../utils/speech';
+
+interface SoundLabViewProps {
+  speechRate: 0.65 | 1;
+  soundEffects: boolean;
+}
+
+type SoundTab = 'rules' | 'alphabet' | 'pairs' | 'r-hacek';
+type AlphaFilter = 'all' | 'diacritics' | 'vowels' | 'soft';
+
+export function SoundLabView({ speechRate, soundEffects }: SoundLabViewProps) {
+  const [tab, setTab] = useState<SoundTab>('rules');
+  const [alphaFilter, setAlphaFilter] = useState<AlphaFilter>('all');
+  const [tileAudioMode, setTileAudioMode] = useState<'example' | 'letter'>('example');
+  const [selectedLetter, setSelectedLetter] = useState<AlphabetEntry>(
+    CZECH_ALPHABET.find((l) => l.letter.startsWith('Ř')) ?? CZECH_ALPHABET[0]
+  );
+
+  // Ear test state for Minimal Pairs
+  const [earPairIdx, setEarPairIdx] = useState(0);
+  const [earTargetLong, setEarTargetLong] = useState(false);
+  const [earFeedback, setEarFeedback] = useState<'idle' | 'correct' | 'wrong'>('idle');
+
+  const filteredAlphabet = CZECH_ALPHABET.filter((entry) => {
+    if (alphaFilter === 'diacritics') return Boolean(entry.diacritic);
+    if (alphaFilter === 'vowels')
+      return entry.category === 'vowel-short' || entry.category === 'vowel-long';
+    if (alphaFilter === 'soft')
+      return entry.category === 'consonant-soft' || entry.category === 'digraph';
+    return true;
+  });
+
+  const activePair = MINIMAL_PAIRS[earPairIdx];
+
+  const playEarChallenge = (nextPairIdx = earPairIdx) => {
+    const pair = MINIMAL_PAIRS[nextPairIdx];
+    const isLong = Math.random() >= 0.5;
+    setEarPairIdx(nextPairIdx);
+    setEarTargetLong(isLong);
+    setEarFeedback('idle');
+    speakCzech(isLong ? pair.longWord : pair.shortWord, speechRate);
+  };
+
+  const answerEarChallenge = (pickedLong: boolean) => {
+    const ok = pickedLong === earTargetLong;
+    setEarFeedback(ok ? 'correct' : 'wrong');
+    playFeedbackTone(ok ? 'correct' : 'wrong', soundEffects);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#C83E37] dark:text-rose-400">
+            <Sparkles className="w-3.5 h-3.5" />
+            Zvuky a abeceda
+          </span>
+          <h1 className="font-display text-3xl font-bold text-stone-900 dark:text-stone-50 mt-1">
+            Czech Sound Lab
+          </h1>
+          <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
+            Conquer Czech spelling, diacritics, vowel length, and the famous <strong>ř</strong> before memorizing long lists.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 bg-stone-200/70 dark:bg-stone-800 p-1 rounded-2xl">
+          {(
+            [
+              { id: 'rules', label: '4 Golden Rules' },
+              { id: 'alphabet', label: '42-Letter Chart' },
+              { id: 'pairs', label: 'Short vs. Long' },
+              { id: 'r-hacek', label: 'Ř Trainer' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                tab === item.id
+                  ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* TAB 1: GOLDEN RULES */}
+      {tab === 'rules' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {GOLDEN_RULES.map((rule) => (
+            <div
+              key={rule.id}
+              className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 shadow-xs flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono-ipa text-xs font-bold text-[#C83E37] dark:text-rose-400">
+                    RULE {rule.number}
+                  </span>
+                  <span className="text-xs italic text-stone-400">{rule.czechTag}</span>
+                </div>
+                <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-50 mt-2">
+                  {rule.title}
+                </h2>
+                <p className="text-sm text-stone-600 dark:text-stone-300 mt-2 leading-relaxed">
+                  {rule.summary}
+                </p>
+                <p className="mt-3 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 rounded-xl p-3">
+                  <strong>Pro tip:</strong> {rule.tip}
+                </p>
+              </div>
+
+              <div className="mt-4 pt-4 border-t border-stone-100 dark:border-stone-800 space-y-2">
+                {rule.examples.map((ex) => (
+                  <div
+                    key={ex.word}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <AudioButton text={ex.word} rate={speechRate} size="sm" label={ex.word} />
+                      <span className="font-mono-ipa font-semibold text-stone-700 dark:text-stone-200">
+                        {ex.breakdown}
+                      </span>
+                    </div>
+                    <span className="text-stone-500 dark:text-stone-400 text-right">
+                      {ex.meaning}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* TAB 2: 42-LETTER ALPHABET */}
+      {tab === 'alphabet' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: 'all', label: 'All 42 Letters' },
+                    { id: 'diacritics', label: 'Diacritics Only (15)' },
+                    { id: 'vowels', label: 'Vowels (Short & Long)' },
+                    { id: 'soft', label: 'Soft & CH' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAlphaFilter(f.id)}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition cursor-pointer ${
+                      alphaFilter === f.id
+                        ? 'border-[#1D4E89] bg-[#1D4E89] text-white'
+                        : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:border-stone-400'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex items-center gap-1 rounded-full border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setTileAudioMode('example')}
+                  className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                    tileAudioMode === 'example'
+                      ? 'bg-[#C83E37] text-white'
+                      : 'text-stone-500 dark:text-stone-400'
+                  }`}
+                >
+                  Speak Word
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTileAudioMode('letter')}
+                  className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                    tileAudioMode === 'letter'
+                      ? 'bg-[#C83E37] text-white'
+                      : 'text-stone-500 dark:text-stone-400'
+                  }`}
+                >
+                  Letter Name
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-7 gap-2">
+              {filteredAlphabet.map((entry) => {
+                const isSelected = selectedLetter.letter === entry.letter;
+                const hasMark = Boolean(entry.diacritic);
+                return (
+                  <button
+                    key={entry.letter}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLetter(entry);
+                      void speakCzech(
+                        tileAudioMode === 'letter' ? entry.name : entry.exampleCz,
+                        speechRate
+                      );
+                    }}
+                    className={`rounded-2xl border p-2.5 text-center transition cursor-pointer ${
+                      isSelected
+                        ? 'border-[#C83E37] bg-[#C83E37]/10 dark:bg-rose-950/40 ring-2 ring-[#C83E37]/25'
+                        : hasMark
+                          ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 hover:border-[#1D4E89]'
+                          : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 hover:border-[#1D4E89]'
+                    }`}
+                  >
+                    <div className="font-display text-lg font-bold text-stone-900 dark:text-stone-50">
+                      {entry.letter.split(' ')[0]}
+                    </div>
+                    <div className="font-mono-ipa text-[10px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                      {entry.ipa}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Detail Inspector */}
+          <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 shadow-xs h-fit sticky top-20">
+            <div className="flex items-start justify-between">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                  {selectedLetter.diacritic
+                    ? `Diacritic: ${selectedLetter.diacritic}`
+                    : selectedLetter.category.replace('-', ' ')}
+                </div>
+                <div className="font-display text-4xl font-bold text-[#C83E37] dark:text-rose-400 mt-1">
+                  {selectedLetter.letter}
+                </div>
+                <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  Czech letter name: <strong>{selectedLetter.name}</strong>
+                </div>
+              </div>
+              <AudioButton text={selectedLetter.exampleCz} rate={speechRate} showSlowOption />
+            </div>
+
+            <div className="mt-5 space-y-3 text-sm">
+              <div className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-800/70 p-3.5">
+                <div className="text-xs text-stone-400 uppercase font-bold">How it sounds</div>
+                <div className="font-bold text-stone-900 dark:text-stone-100 mt-0.5">
+                  {selectedLetter.approx}{' '}
+                  <span className="font-mono-ipa font-normal text-stone-500">
+                    {selectedLetter.ipa}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-800/70 p-3.5">
+                <div className="text-xs text-stone-400 uppercase font-bold">Example word</div>
+                <div className="flex items-center justify-between mt-1">
+                  <span className="font-bold text-base text-[#1D4E89] dark:text-sky-300">
+                    {selectedLetter.exampleCz}
+                  </span>
+                  <span className="text-stone-600 dark:text-stone-300">
+                    “{selectedLetter.exampleEn}”
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <AudioButton
+                  text={selectedLetter.name}
+                  rate={speechRate}
+                  size="sm"
+                  label={`Letter (${selectedLetter.name})`}
+                />
+                <AudioButton
+                  text={selectedLetter.exampleCz}
+                  rate={speechRate}
+                  size="sm"
+                  label={`Word (${selectedLetter.exampleCz})`}
+                />
+              </div>
+
+              <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed pt-1">
+                {selectedLetter.note}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: MINIMAL PAIRS (SHORT VS LONG) */}
+      {tab === 'pairs' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {MINIMAL_PAIRS.map((pair, idx) => (
+              <div
+                key={pair.id}
+                className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 shadow-xs space-y-3"
+              >
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => speakCzech(pair.shortWord, speechRate)}
+                    className="rounded-xl bg-[#FAF8F5] dark:bg-stone-800 p-3 text-left hover:ring-2 hover:ring-[#1D4E89]/40 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-lg text-stone-900 dark:text-stone-50">
+                        {pair.shortWord}
+                      </span>
+                      <Volume2 className="w-4 h-4 text-[#1D4E89] dark:text-sky-400" />
+                    </div>
+                    <div className="font-mono-ipa text-[11px] text-stone-400">
+                      {pair.shortIpa}
+                    </div>
+                    <div className="text-xs font-medium text-stone-600 dark:text-stone-300 mt-1">
+                      {pair.shortMeaning}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => speakCzech(pair.longWord, speechRate)}
+                    className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 p-3 text-left hover:ring-2 hover:ring-[#C83E37]/40 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-lg text-[#C83E37] dark:text-rose-400">
+                        {pair.longWord}
+                      </span>
+                      <Volume2 className="w-4 h-4 text-[#C83E37] dark:text-rose-400" />
+                    </div>
+                    <div className="font-mono-ipa text-[11px] text-stone-400">
+                      {pair.longIpa}
+                    </div>
+                    <div className="text-xs font-medium text-stone-600 dark:text-stone-300 mt-1">
+                      {pair.longMeaning}
+                    </div>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
+                  <span>{pair.lessonNote}</span>
+                  <button
+                    type="button"
+                    onClick={() => playEarChallenge(idx)}
+                    className="shrink-0 font-bold text-[#1D4E89] dark:text-sky-400 hover:underline cursor-pointer"
+                  >
+                    Test me
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Interactive Ear Check */}
+          <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 shadow-xs h-fit">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-sky-400">
+              <Ear className="w-4 h-4" />
+              Vowel Length Ear Test
+            </div>
+            <h3 className="font-display text-xl font-bold text-stone-900 dark:text-stone-50 mt-2">
+              Short or Long?
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+              Click play, then decide whether you heard the short vowel or the held long vowel.
+            </p>
+
+            <button
+              type="button"
+              onClick={() =>
+                speakCzech(
+                  earTargetLong ? activePair.longWord : activePair.shortWord,
+                  speechRate
+                )
+              }
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1D4E89] hover:bg-[#163d6b] text-white py-3 text-sm font-semibold transition cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4" />
+              Play Mystery Word
+            </button>
+
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => answerEarChallenge(false)}
+                className="rounded-2xl border border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 py-3 font-bold text-stone-900 dark:text-stone-50 hover:border-[#1D4E89] transition cursor-pointer"
+              >
+                {activePair.shortWord}
+                <span className="block text-[11px] font-normal text-stone-500">
+                  {activePair.shortMeaning}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => answerEarChallenge(true)}
+                className="rounded-2xl border border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 py-3 font-bold text-[#C83E37] dark:text-rose-400 hover:border-[#C83E37] transition cursor-pointer"
+              >
+                {activePair.longWord}
+                <span className="block text-[11px] font-normal text-stone-500">
+                  {activePair.longMeaning}
+                </span>
+              </button>
+            </div>
+
+            {earFeedback !== 'idle' && (
+              <div
+                className={`mt-4 rounded-xl p-3 text-xs font-semibold ${
+                  earFeedback === 'correct'
+                    ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                    : 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+                }`}
+              >
+                {earFeedback === 'correct'
+                  ? `Spot on! That was "${earTargetLong ? activePair.longWord : activePair.shortWord}".`
+                  : `Close! That was "${earTargetLong ? activePair.longWord : activePair.shortWord}" (${earTargetLong ? activePair.longMeaning : activePair.shortMeaning}).`}
+                <button
+                  type="button"
+                  onClick={() =>
+                    playEarChallenge((earPairIdx + 1) % MINIMAL_PAIRS.length)
+                  }
+                  className="block mt-2 underline font-bold cursor-pointer"
+                >
+                  Next pair →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: Ř TRAINER */}
+      {tab === 'r-hacek' && (
+        <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 shadow-xs">
+          <div className="max-w-2xl">
+            <span className="rounded-full bg-[#C83E37]/10 text-[#C83E37] dark:text-rose-400 px-3 py-1 text-xs font-bold">
+              Signature Czech Sound
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-900 dark:text-stone-50 mt-3">
+              Demystifying the Czech Ř [r̝]
+            </h2>
+            <p className="text-sm text-stone-600 dark:text-stone-300 mt-2 leading-relaxed">
+              Ř is a single simultaneous sound: your tongue tip vibrates like a rolled <strong>r</strong> while air hisses past like <strong>zh</strong> (as in “measure”). Follow these 4 steps with slow audio:
+            </p>
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {R_HACEK_STEPS.map((item) => (
+              <div
+                key={item.step}
+                className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF8F5] dark:bg-stone-800/60 p-5 flex flex-col justify-between gap-4"
+              >
+                <div>
+                  <div className="text-xs font-bold text-[#1D4E89] dark:text-sky-400 uppercase">
+                    Step {item.step}
+                  </div>
+                  <h3 className="font-bold text-stone-900 dark:text-stone-100 mt-1">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 mt-1.5 leading-relaxed">
+                    {item.detail}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-stone-200/70 dark:border-stone-700/70">
+                  <div>
+                    <span className="font-bold text-base text-[#C83E37] dark:text-rose-400">
+                      {item.practiceWord}
+                    </span>
+                    <span className="block text-[11px] text-stone-500">
+                      {item.phonetic}
+                    </span>
+                  </div>
+                  <AudioButton
+                    text={item.practiceWord}
+                    rate={speechRate}
+                    showSlowOption
+                    size="sm"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
