@@ -4,6 +4,8 @@ export type NavTab =
   | 'path'
   | 'sounds'
   | 'flashcards'
+  | 'common'
+  | 'romantic'
   | 'practice'
   | 'grammar'
   | 'phrasebook';
@@ -28,6 +30,8 @@ export interface VocabItem {
   /** Optional example sentence in Czech */
   exampleCz?: string;
   exampleEn?: string;
+  /** Optional topic tags for Flashcard deck filtering */
+  tags?: string[];
 }
 
 export type ExerciseType =
@@ -84,7 +88,7 @@ export interface Unit {
   title: string;
   czechTitle: string;
   description: string;
-  cefr: 'A0' | 'A0+' | 'A1-';
+  cefr: 'A0' | 'A0+' | 'A1-' | 'A1' | 'A1+';
   accentColor: string;
   lessons: Lesson[];
 }
@@ -135,4 +139,43 @@ export interface MinimalPair {
   longMeaning: string;
   longIpa: string;
   lessonNote: string;
+}
+
+export interface CommonWordEntry {
+  rank: number;
+  vocabId: string;
+  czech: string;
+  english: string;
+  partOfSpeech:
+    | 'Expression'
+    | 'Verb'
+    | 'Pronoun / Connector'
+    | 'Adjective / Adverb'
+    | 'Time'
+    | 'Noun';
+  phonetic: string;
+  syllables: string[];
+  exampleCz: string;
+  exampleEn: string;
+  note?: string;
+}
+
+export interface RomanticPhraseEntry {
+  id: string;
+  vocabId?: string;
+  category:
+    | 'Pet Names'
+    | 'Compliments'
+    | 'Flirting & Dates'
+    | 'Deep Affection'
+    | 'Texts & Goodnight';
+  czech: string;
+  /** Optional feminine/masculine variant if speaker or listener gender changes it */
+  variantLabel?: string;
+  variantCzech?: string;
+  english: string;
+  phonetic: string;
+  literal?: string;
+  culturalNote: string;
+  intensity: 'sweet' | 'warm' | 'deep';
 }
