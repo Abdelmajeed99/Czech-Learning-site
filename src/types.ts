@@ -101,6 +101,7 @@ export interface SRSCardState {
   dueDate: number; // epoch ms
   lastReviewed?: number;
   lapses: number;
+  suspended?: boolean;
 }
 
 export type SRSRating = 'again' | 'hard' | 'good' | 'easy';
@@ -113,6 +114,7 @@ export interface UserProgress {
   dailyGoalXp: number;
   completedLessonIds: string[];
   srsCards: Record<string, SRSCardState>;
+  customVocab: VocabItem[];
   speechRate: 0.65 | 1;
   darkMode: boolean;
   soundEffects: boolean;

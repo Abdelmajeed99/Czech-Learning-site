@@ -17,8 +17,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { Lesson, NavTab, SRSRating, UserProgress } from './types';
-import { VOCAB_LIST } from './data/curriculum';
+import type { Lesson, NavTab, SRSRating, UserProgress, VocabItem } from './types';
 import {
   addXpAndTouchStreak,
   createInitialSRSCard,
@@ -108,7 +107,7 @@ export function App() {
   }, []);
 
   const dueCount = Object.values(progress.srsCards).filter(
-    (c) => c.dueDate <= nowMs
+    (c) => !c.suspended && c.dueDate <= nowMs
   ).length;
 
   const handleCompleteLesson = (lesson: Lesson) => {
@@ -154,19 +153,6 @@ export function App() {
     });
   };
 
-  const handleUnlockAllStarterCards = () => {
-    setNowMs(Date.now());
-    setProgress((prev) => {
-      const srsCards = { ...prev.srsCards };
-      for (const v of VOCAB_LIST) {
-        if (!srsCards[v.id]) {
-          srsCards[v.id] = createInitialSRSCard(v.id);
-        }
-      }
-      return { ...prev, srsCards };
-    });
-  };
-
   const handleAddToSrs = (vocabIds: string[]) => {
     setNowMs(Date.now());
     setProgress((prev) => {
@@ -178,6 +164,45 @@ export function App() {
       }
       return { ...prev, srsCards };
     });
+  };
+
+  const handleRemoveFromSrs = (vocabId: string) => {
+    setNowMs(Date.now());
+    setProgress((prev) => {
+      const srsCards = { ...prev.srsCards };
+      delete srsCards[vocabId];
+      const customVocab = (prev.customVocab ?? []).filter((v) => v.id !== vocabId);
+      return { ...prev, srsCards, customVocab };
+    });
+  };
+
+  const handleToggleSuspend = (vocabId: string) => {
+    setNowMs(Date.now());
+    setProgress((prev) => {
+      const existing = prev.srsCards[vocabId];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        srsCards: {
+          ...prev.srsCards,
+          [vocabId]: { ...existing, suspended: !existing.suspended },
+        },
+      };
+    });
+  };
+
+  const handleAddCustomCard = (card: Omit<VocabItem, 'id' | 'unitId'>) => {
+    setNowMs(Date.now());
+    const id = `custom-${Date.now()}`;
+    const item: VocabItem = { ...card, id, unitId: 'custom' };
+    setProgress((prev) => ({
+      ...prev,
+      customVocab: [item, ...(prev.customVocab ?? [])],
+      srsCards: {
+        ...prev.srsCards,
+        [id]: createInitialSRSCard(id),
+      },
+    }));
   };
 
   const handleAwardXp = (amount: number) => {
@@ -356,7 +381,7 @@ export function App() {
       <div className="flex-1 max-w-7xl w-full mx-auto flex">
         {/* Desktop Sidebar */}
         {!activeLesson && (
-          <aside className="hidden lg:flex flex-col justify-between w-64 shrink-0 border-r border-stone-200/80 dark:border-stone-800/80 px-4 py-6">
+          <aside className="hidden lg:flex flex-col justify-between w-68 shrink-0 border-r border-stone-200/80 dark:border-stone-800/80 px-4 py-6">
             <nav className="space-y-1.5 sticky top-22">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -366,7 +391,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition cursor-pointer ${
                       active
                         ? 'bg-[#1D4E89] text-white shadow-xs'
                         : 'text-stone-700 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800/70'
@@ -476,7 +501,10 @@ export function App() {
                   progress={progress}
                   nowMs={nowMs}
                   onRateCard={handleRateCard}
-                  onUnlockAllStarterCards={handleUnlockAllStarterCards}
+                  onAddToSrs={handleAddToSrs}
+                  onRemoveFromSrs={handleRemoveFromSrs}
+                  onToggleSuspend={handleToggleSuspend}
+                  onAddCustomCard={handleAddCustomCard}
                 />
               )}
               {activeTab === 'common' && (

@@ -18,7 +18,7 @@ export function LearnPathView({
   const totalLessons = UNITS.reduce((acc, u) => acc + u.lessons.length, 0);
   const completedCount = progress.completedLessonIds.length;
   const dueCardsCount = Object.values(progress.srsCards).filter(
-    (c) => c.dueDate <= nowMs
+    (c) => !c.suspended && c.dueDate <= nowMs
   ).length;
 
   // Find next recommended uncompleted lesson

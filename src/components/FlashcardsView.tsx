@@ -1,33 +1,116 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Layers, RotateCw, Sparkles } from 'lucide-react';
-import { VOCAB_BY_ID, VOCAB_LIST } from '../data/curriculum';
-import type { SRSRating, UserProgress, VocabItem } from '../types';
+import { useMemo, useRef, useState } from 'react';
 import {
-  createInitialSRSCard,
-  previewNextInterval,
-} from '../utils/srs';
-import { speakCzech } from '../utils/speech';
+  Ban,
+  BookOpen,
+  Check,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Layers,
+  Play,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { VOCAB_LIST } from '../data/curriculum';
+import type { Gender, SRSRating, UserProgress, VocabItem } from '../types';
+import { normalizeCzechForComparison } from '../utils/srs';
+import { AnkiStudySession } from './AnkiStudySession';
 import { AudioButton } from './AudioButton';
-import { SyllableStress } from './SyllableStress';
+import { DiacriticBar } from './DiacriticBar';
 import { GenderBadge } from './GenderBadge';
+import { SyllableStress } from './SyllableStress';
 
 interface FlashcardsViewProps {
   progress: UserProgress;
   nowMs: number;
   onRateCard: (vocabId: string, rating: SRSRating) => void;
-  onUnlockAllStarterCards: () => void;
+  onAddToSrs: (vocabIds: string[]) => void;
+  onRemoveFromSrs: (vocabId: string) => void;
+  onToggleSuspend: (vocabId: string) => void;
+  onAddCustomCard: (card: Omit<VocabItem, 'id' | 'unitId'>) => void;
 }
 
-type DeckMode = 'due' | 'unlocked' | 'all';
+type HubTab = 'collect' | 'decks';
+type CollectionStatusFilter =
+  | 'all'
+  | 'collected'
+  | 'uncollected'
+  | 'due'
+  | 'mature'
+  | 'suspended';
 
-const TOPIC_FILTERS: Array<{ id: string; label: string }> = [
+interface AnkiDeckDef {
+  id: string;
+  name: string;
+  czechTag: string;
+  description: string;
+  filter: (v: VocabItem) => boolean;
+}
+
+const ANKI_DECKS: AnkiDeckDef[] = [
+  {
+    id: 'deck-greetings',
+    name: '01 · Greetings & Politeness',
+    czechTag: 'Pozdravy',
+    description: 'Essential hellos, polite/casual you, and rescue phrases.',
+    filter: (v) => v.unitId === 'u0' || v.unitId === 'u1' || v.unitId === 'u2',
+  },
+  {
+    id: 'deck-common',
+    name: '02 · Most Common & Spoken Czech',
+    czechTag: 'Nejčastější',
+    description: 'High-frequency words and reactions like v pohodě, jasně, nevadí.',
+    filter: (v) => Boolean(v.tags?.includes('common') || v.tags?.includes('expressions')),
+  },
+  {
+    id: 'deck-food',
+    name: '03 · Café, Beer & Dining',
+    czechTag: 'Kavárna',
+    description: 'Ordering food & drinks with gentle accusative forms.',
+    filter: (v) => Boolean(v.tags?.includes('food')),
+  },
+  {
+    id: 'deck-travel',
+    name: '04 · Prague Travel & Numbers',
+    czechTag: 'Město a čísla',
+    description: 'Transit, directions, prices, and counting 0–1,000.',
+    filter: (v) => Boolean(v.tags?.includes('travel') || v.tags?.includes('numbers')),
+  },
+  {
+    id: 'deck-time-verbs',
+    name: '05 · Time, Days & Core Verbs',
+    czechTag: 'Čas a slovesa',
+    description: 'Days of the week, today/tomorrow, present & past tense.',
+    filter: (v) => Boolean(v.tags?.includes('time') || v.tags?.includes('verbs')),
+  },
+  {
+    id: 'deck-romance',
+    name: '06 · Romance, Compliments & Dates ❤️',
+    czechTag: 'Romantika',
+    description: 'Pet names, compliments, flirting, and deep affection.',
+    filter: (v) => Boolean(v.tags?.includes('romance')),
+  },
+  {
+    id: 'deck-custom',
+    name: '07 · My Custom Collected Cards',
+    czechTag: 'Vlastní kartičky',
+    description: 'Czech words and phrases you added yourself.',
+    filter: (v) => v.unitId === 'custom',
+  },
+];
+
+const TOPIC_FILTERS = [
   { id: 'all', label: 'All Topics' },
+  { id: 'custom', label: 'My Custom' },
   { id: 'common', label: 'Most Common' },
   { id: 'romance', label: 'Romance ❤️' },
-  { id: 'expressions', label: 'Spoken Expressions' },
+  { id: 'expressions', label: 'Spoken Reactions' },
   { id: 'greetings', label: 'Greetings' },
   { id: 'food', label: 'Café & Food' },
-  { id: 'travel', label: 'Travel & City' },
+  { id: 'travel', label: 'Travel' },
   { id: 'time', label: 'Time & Days' },
   { id: 'verbs', label: 'Verbs' },
   { id: 'numbers', label: 'Numbers' },
@@ -37,350 +120,715 @@ export function FlashcardsView({
   progress,
   nowMs,
   onRateCard,
-  onUnlockAllStarterCards,
+  onAddToSrs,
+  onRemoveFromSrs,
+  onToggleSuspend,
+  onAddCustomCard,
 }: FlashcardsViewProps) {
-  const [mode, setMode] = useState<DeckMode>('due');
-  const [topic, setTopic] = useState<string>('all');
-  const [flipped, setFlipped] = useState(false);
-  const [cursor, setCursor] = useState(0);
+  const [hubTab, setHubTab] = useState<HubTab>('collect');
+  const [statusFilter, setStatusFilter] = useState<CollectionStatusFilter>('all');
+  const [topicFilter, setTopicFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [hideMeanings, setHideMeanings] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [studyConfig, setStudyConfig] = useState<{
+    title: string;
+    items: VocabItem[];
+  } | null>(null);
 
-  const unlockedCount = Object.keys(progress.srsCards).length;
-  const masteredCount = Object.values(progress.srsCards).filter(
-    (c) => c.interval >= 4
-  ).length;
+  // Custom Card Modal state
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newCzech, setNewCzech] = useState('');
+  const [newEnglish, setNewEnglish] = useState('');
+  const [newPhonetic, setNewPhonetic] = useState('');
+  const [newTip, setNewTip] = useState('');
+  const [newGender, setNewGender] = useState<Gender>('none');
+  const czechInputRef = useRef<HTMLInputElement | null>(null);
 
-  const dueIds = useMemo(
-    () =>
-      Object.values(progress.srsCards)
-        .filter((c) => c.dueDate <= nowMs)
-        .sort((a, b) => a.dueDate - b.dueDate)
-        .map((c) => c.vocabId),
-    [progress.srsCards, nowMs]
+  const allCatalog: VocabItem[] = useMemo(
+    () => [...(progress.customVocab ?? []), ...VOCAB_LIST],
+    [progress.customVocab]
   );
 
-  const deckItems: VocabItem[] = useMemo(() => {
-    let base: VocabItem[];
-    if (mode === 'due') {
-      base = dueIds.map((id) => VOCAB_BY_ID[id]).filter(Boolean);
-    } else if (mode === 'unlocked') {
-      base = Object.keys(progress.srsCards)
-        .map((id) => VOCAB_BY_ID[id])
-        .filter(Boolean);
-    } else {
-      base = VOCAB_LIST;
-    }
-
-    if (topic === 'all') return base;
-    return base.filter((v) => v.tags?.includes(topic));
-  }, [mode, dueIds, progress.srsCards, topic]);
-
-  const activeItem = deckItems[cursor % Math.max(1, deckItems.length)];
-  const activeCardState = activeItem
-    ? progress.srsCards[activeItem.id] ?? createInitialSRSCard(activeItem.id)
-    : null;
-
-  const handleRate = useCallback(
-    (rating: SRSRating) => {
-      if (!activeItem) return;
-      onRateCard(activeItem.id, rating);
-      setFlipped(false);
-      if (mode !== 'due') {
-        setCursor((c) => (c + 1) % Math.max(1, deckItems.length));
-      } else {
-        setCursor(0);
-      }
-    },
-    [activeItem, deckItems.length, mode, onRateCard]
+  // Collection metrics (Anki style)
+  const collectedIds = Object.keys(progress.srsCards).filter((id) =>
+    allCatalog.some((v) => v.id === id)
   );
+  const collectedCount = collectedIds.length;
+  const newCount = collectedIds.filter((id) => {
+    const c = progress.srsCards[id];
+    return c && !c.suspended && c.repetitions === 0;
+  }).length;
+  const dueCount = collectedIds.filter((id) => {
+    const c = progress.srsCards[id];
+    return c && !c.suspended && c.dueDate <= nowMs;
+  }).length;
+  const matureCount = collectedIds.filter((id) => {
+    const c = progress.srsCards[id];
+    return c && !c.suspended && c.interval >= 4;
+  }).length;
+  const learningCount = Math.max(0, collectedCount - newCount - matureCount);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  const filteredCards = useMemo(() => {
+    const q = normalizeCzechForComparison(searchQuery, true);
+    return allCatalog.filter((item) => {
+      const card = progress.srsCards[item.id];
+      const isCollected = Boolean(card);
+      const isSuspended = Boolean(card?.suspended);
+      const isDue = Boolean(card && !isSuspended && card.dueDate <= nowMs);
+      const isMature = Boolean(card && !isSuspended && card.interval >= 4);
+
+      if (statusFilter === 'collected' && !isCollected) return false;
+      if (statusFilter === 'uncollected' && isCollected) return false;
+      if (statusFilter === 'due' && !isDue) return false;
+      if (statusFilter === 'mature' && !isMature) return false;
+      if (statusFilter === 'suspended' && !isSuspended) return false;
+
+      if (topicFilter === 'custom' && item.unitId !== 'custom') return false;
       if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        topicFilter !== 'all' &&
+        topicFilter !== 'custom' &&
+        !item.tags?.includes(topicFilter)
       ) {
-        return;
+        return false;
       }
-      if (!activeItem) return;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        setFlipped((f) => !f);
-      } else if (e.key.toLowerCase() === 'a') {
-        void speakCzech(activeItem.czech, progress.speechRate);
-      } else if (flipped) {
-        if (e.key === '1') handleRate('again');
-        if (e.key === '2') handleRate('hard');
-        if (e.key === '3') handleRate('good');
-        if (e.key === '4') handleRate('easy');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeItem, flipped, handleRate, progress.speechRate]);
+
+      if (!q) return true;
+      const cz = normalizeCzechForComparison(item.czech, true);
+      const en = normalizeCzechForComparison(item.english, true);
+      return cz.includes(q) || en.includes(q);
+    });
+  }, [allCatalog, progress.srsCards, nowMs, statusFilter, topicFilter, searchQuery]);
+
+  const uncollectedInFilter = useMemo(
+    () => filteredCards.filter((v) => !progress.srsCards[v.id]).map((v) => v.id),
+    [filteredCards, progress.srsCards]
+  );
+
+  const insertCzechAtCursor = (ch: string) => {
+    const input = czechInputRef.current;
+    if (!input) {
+      setNewCzech((prev) => prev + ch);
+      return;
+    }
+    const start = input.selectionStart ?? newCzech.length;
+    const end = input.selectionEnd ?? newCzech.length;
+    const next = newCzech.slice(0, start) + ch + newCzech.slice(end);
+    setNewCzech(next);
+    requestAnimationFrame(() => {
+      input.focus();
+      const pos = start + ch.length;
+      input.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handleCreateCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCzech.trim() || !newEnglish.trim()) return;
+    const cleanCz = newCzech.trim();
+    onAddCustomCard({
+      czech: cleanCz,
+      english: newEnglish.trim(),
+      syllables: cleanCz.split(/\s+/),
+      phonetic: newPhonetic.trim() || cleanCz,
+      ipa: '',
+      gender: newGender,
+      tip: newTip.trim() || undefined,
+      tags: ['custom'],
+    });
+    setNewCzech('');
+    setNewEnglish('');
+    setNewPhonetic('');
+    setNewTip('');
+    setNewGender('none');
+    setShowCreateModal(false);
+  };
+
+  const startStudyQueue = (title: string, candidateItems: VocabItem[]) => {
+    const activeItems = candidateItems.filter((v) => {
+      const c = progress.srsCards[v.id];
+      return c && !c.suspended;
+    });
+    const dueFirst = [
+      ...activeItems.filter((v) => progress.srsCards[v.id].dueDate <= nowMs),
+      ...activeItems.filter((v) => progress.srsCards[v.id].dueDate > nowMs),
+    ];
+    setStudyConfig({
+      title,
+      items: dueFirst.length > 0 ? dueFirst : candidateItems,
+    });
+  };
+
+  // Active Anki Review Session view
+  if (studyConfig) {
+    const refreshedItems = studyConfig.items.filter(
+      (v) => !progress.srsCards[v.id]?.suspended
+    );
+    return (
+      <AnkiStudySession
+        deckTitle={studyConfig.title}
+        items={refreshedItems}
+        srsCards={progress.srsCards}
+        speechRate={progress.speechRate}
+        onRateCard={onRateCard}
+        onToggleSuspend={onToggleSuspend}
+        onExit={() => setStudyConfig(null)}
+      />
+    );
+  }
+
+  const collectedPct = Math.round((collectedCount / Math.max(1, allCatalog.length)) * 100);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-sky-400">
-            <Layers className="w-3.5 h-3.5" />
-            SM-2 Spaced Repetition · {VOCAB_LIST.length} Total Words
-          </span>
-          <h1 className="font-display text-3xl font-bold text-stone-900 dark:text-stone-50 mt-1">
-            Kartičky (Flashcards)
-          </h1>
-          <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-            Mastered: <strong>{masteredCount}</strong> · Unlocked:{' '}
-            <strong>{unlockedCount}</strong> · Shortcuts:{' '}
-            <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">
-              Space
-            </kbd>{' '}
-            flip ·{' '}
-            <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">
-              A
-            </kbd>{' '}
-            audio ·{' '}
-            <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">
-              1–4
-            </kbd>{' '}
-            rate
-          </p>
-        </div>
+    <div className="space-y-6">
+      {/* Anki Collection Hero Header */}
+      <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-sky-400">
+              <Layers className="w-3.5 h-3.5" />
+              Anki-Inspired Collection & SRS Browser
+            </span>
+            <h1 className="font-display text-3xl font-bold text-stone-900 dark:text-stone-50">
+              Kartičky · Card Collection ({collectedCount}/{allCatalog.length})
+            </h1>
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              Browse all Czech cards, collect the decks or individual words you want to learn, create your own cards, and study on your schedule.
+            </p>
 
-        <div className="flex bg-stone-200/70 dark:bg-stone-800 p-1 rounded-2xl shrink-0">
-          {(
-            [
-              { id: 'due', label: `Due (${dueIds.length})` },
-              { id: 'unlocked', label: `Unlocked (${unlockedCount})` },
-              { id: 'all', label: `All (${VOCAB_LIST.length})` },
-            ] as const
-          ).map((m) => (
+            {/* Anki Stacked Collection Bar */}
+            <div className="pt-2 space-y-1.5">
+              <div className="h-3 w-full max-w-xl rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden flex">
+                <div
+                  className="bg-emerald-500 h-full transition-all"
+                  style={{ width: `${(matureCount / Math.max(1, allCatalog.length)) * 100}%` }}
+                  title={`Mature: ${matureCount}`}
+                />
+                <div
+                  className="bg-amber-500 h-full transition-all"
+                  style={{ width: `${(learningCount / Math.max(1, allCatalog.length)) * 100}%` }}
+                  title={`Learning: ${learningCount}`}
+                />
+                <div
+                  className="bg-sky-500 h-full transition-all"
+                  style={{ width: `${(newCount / Math.max(1, allCatalog.length)) * 100}%` }}
+                  title={`New: ${newCount}`}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold">
+                <span className="text-stone-500 dark:text-stone-400">
+                  {collectedPct}% collected
+                </span>
+                <span className="text-sky-600 dark:text-sky-400">● New: {newCount}</span>
+                <span className="text-amber-600 dark:text-amber-400">
+                  ● Learning: {learningCount}
+                </span>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  ● Mature (4d+): {matureCount}
+                </span>
+                <span className="text-rose-600 dark:text-rose-400">● Due now: {dueCount}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
-              key={m.id}
               type="button"
-              onClick={() => {
-                setMode(m.id);
-                setCursor(0);
-                setFlipped(false);
-              }}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                mode === m.id
-                  ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400'
-              }`}
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-300 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 hover:border-[#1D4E89] px-4 py-2.5 text-sm font-bold text-stone-800 dark:text-stone-100 transition cursor-pointer"
             >
-              {m.label}
+              <Plus className="w-4 h-4 text-[#C83E37]" />
+              Add Custom Card
             </button>
-          ))}
+
+            <button
+              type="button"
+              disabled={collectedCount === 0}
+              onClick={() =>
+                startStudyQueue(
+                  dueCount > 0 ? 'All Due Cards' : 'Collected Cards Review',
+                  allCatalog.filter((v) => Boolean(progress.srsCards[v.id]))
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#1D4E89] disabled:opacity-40 hover:bg-[#163d6b] text-white px-5 py-2.5 text-sm font-bold shadow-xs transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {dueCount > 0 ? `Study Due (${dueCount})` : `Study Collected (${collectedCount})`}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Topic Filter Bar */}
-      <div className="flex flex-wrap gap-1.5">
-        {TOPIC_FILTERS.map((t) => (
+      {/* Sub-navigation: Collect & Browse vs Anki Decks */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-stone-200/70 dark:bg-stone-800 p-1 rounded-2xl">
           <button
-            key={t.id}
             type="button"
-            onClick={() => {
-              setTopic(t.id);
-              setCursor(0);
-              setFlipped(false);
-            }}
-            className={`rounded-full px-3 py-1 text-xs font-semibold border transition cursor-pointer ${
-              topic === t.id
-                ? 'border-[#C83E37] bg-[#C83E37] text-white'
-                : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:border-[#1D4E89]'
+            onClick={() => setHubTab('collect')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+              hubTab === 'collect'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-400'
             }`}
           >
-            {t.label}
+            <BookOpen className="w-3.5 h-3.5" />
+            Collect & Browse ({allCatalog.length})
           </button>
-        ))}
-      </div>
+          <button
+            type="button"
+            onClick={() => setHubTab('decks')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+              hubTab === 'decks'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-400'
+            }`}
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            Anki Decks ({ANKI_DECKS.length})
+          </button>
+        </div>
 
-      {/* Empty State */}
-      {deckItems.length === 0 ? (
-        <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-8 text-center shadow-xs">
-          <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-          <h2 className="font-display text-2xl font-bold text-stone-900 dark:text-stone-50">
-            {topic !== 'all'
-              ? 'No cards match this filter in the current view'
-              : unlockedCount === 0
-                ? 'No flashcards unlocked yet'
-                : 'All due cards reviewed!'}
-          </h2>
-          <p className="text-sm text-stone-600 dark:text-stone-400 mt-2 max-w-md mx-auto">
-            {topic !== 'all'
-              ? 'Switch to "All" mode above to study every card in this topic right away, or reset the topic filter.'
-              : unlockedCount === 0
-                ? 'Complete Lesson 1 on the Learning Path to unlock your first words automatically, or load all 100+ starter cards now.'
-                : 'Great consistency! Switch to "All" to drill any topic ahead of schedule or continue your next lesson.'}
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+        {hubTab === 'collect' && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setMode('all');
-                setCursor(0);
-                setFlipped(false);
-              }}
-              className="rounded-2xl bg-[#1D4E89] hover:bg-[#163d6b] text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
+              onClick={() => setHideMeanings((h) => !h)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                hideMeanings
+                  ? 'border-[#C83E37] bg-[#C83E37]/10 text-[#C83E37] dark:text-rose-300'
+                  : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300'
+              }`}
             >
-              Study All {VOCAB_LIST.length} Cards
+              {hideMeanings ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {hideMeanings ? 'Meanings Hidden (Tap card)' : 'Hide Meanings'}
             </button>
-            {unlockedCount < VOCAB_LIST.length && (
+
+            {uncollectedInFilter.length > 0 && (
               <button
                 type="button"
-                onClick={onUnlockAllStarterCards}
-                className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-300 dark:border-stone-700 px-4 py-2.5 text-sm font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition cursor-pointer"
+                onClick={() => onAddToSrs(uncollectedInFilter)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#C83E37] hover:bg-[#ad322c] text-white px-3.5 py-2 text-xs font-bold shadow-xs transition cursor-pointer"
               >
-                <Sparkles className="w-4 h-4 text-[#D97706]" />
-                Unlock All {VOCAB_LIST.length} Cards in SRS
+                <Sparkles className="w-3.5 h-3.5" />
+                Collect {uncollectedInFilter.length} Shown
               </button>
             )}
           </div>
+        )}
+      </div>
+
+      {/* TAB 1: ANKI DECKS TABLE */}
+      {hubTab === 'decks' && (
+        <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden shadow-xs">
+          <div className="hidden sm:grid grid-cols-12 gap-2 px-6 py-3 bg-[#FAF8F5] dark:bg-stone-800/70 border-b border-stone-200 dark:border-stone-800 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+            <div className="col-span-5">Deck</div>
+            <div className="col-span-1 text-center text-sky-600 dark:text-sky-400">New</div>
+            <div className="col-span-1 text-center text-rose-600 dark:text-rose-400">Due</div>
+            <div className="col-span-1 text-center text-emerald-600 dark:text-emerald-400">Mature</div>
+            <div className="col-span-4 text-right">Actions</div>
+          </div>
+
+          <div className="divide-y divide-stone-100 dark:divide-stone-800">
+            {ANKI_DECKS.map((deck) => {
+              const items = allCatalog.filter(deck.filter);
+              const collected = items.filter((v) => Boolean(progress.srsCards[v.id]));
+              const uncollectedIds = items
+                .filter((v) => !progress.srsCards[v.id])
+                .map((v) => v.id);
+              const dNew = collected.filter(
+                (v) => !progress.srsCards[v.id].suspended && progress.srsCards[v.id].repetitions === 0
+              ).length;
+              const dDue = collected.filter(
+                (v) => !progress.srsCards[v.id].suspended && progress.srsCards[v.id].dueDate <= nowMs
+              ).length;
+              const dMature = collected.filter(
+                (v) => !progress.srsCards[v.id].suspended && progress.srsCards[v.id].interval >= 4
+              ).length;
+
+              return (
+                <div
+                  key={deck.id}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-2 items-center px-5 sm:px-6 py-4 hover:bg-[#FAF8F5]/60 dark:hover:bg-stone-800/40 transition"
+                >
+                  <div className="sm:col-span-5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-stone-900 dark:text-stone-50 text-sm">
+                        {deck.name}
+                      </span>
+                      <span className="text-[11px] text-stone-400">
+                        ({collected.length}/{items.length})
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                      {deck.description}
+                    </p>
+                  </div>
+
+                  <div className="flex sm:contents items-center gap-4 text-xs font-extrabold">
+                    <div className="sm:col-span-1 sm:text-center text-sky-600 dark:text-sky-400">
+                      <span className="sm:hidden font-normal text-stone-400 mr-1">New:</span>
+                      {dNew}
+                    </div>
+                    <div className="sm:col-span-1 sm:text-center text-rose-600 dark:text-rose-400">
+                      <span className="sm:hidden font-normal text-stone-400 mr-1">Due:</span>
+                      {dDue}
+                    </div>
+                    <div className="sm:col-span-1 sm:text-center text-emerald-600 dark:text-emerald-400">
+                      <span className="sm:hidden font-normal text-stone-400 mr-1">Mature:</span>
+                      {dMature}
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-4 flex flex-wrap items-center sm:justify-end gap-2">
+                    {uncollectedIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onAddToSrs(uncollectedIds)}
+                        className="rounded-xl border border-[#C83E37]/40 bg-[#C83E37]/8 hover:bg-[#C83E37] hover:text-white text-[#C83E37] dark:text-rose-300 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+                      >
+                        + Collect {uncollectedIds.length}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={collected.length === 0}
+                      onClick={() => startStudyQueue(deck.name, collected)}
+                      className="rounded-xl bg-[#1D4E89] disabled:opacity-35 hover:bg-[#163d6b] text-white px-3.5 py-1.5 text-xs font-bold transition cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      Study
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      ) : (
-        activeItem &&
-        activeCardState && (
-          <div className="space-y-5">
-            <div className="flex items-center justify-between text-xs font-semibold text-stone-500 dark:text-stone-400">
-              <span>
-                Card {(cursor % deckItems.length) + 1} of {deckItems.length}
-              </span>
-              <span>
-                Repetitions: {activeCardState.repetitions} · Interval:{' '}
-                {activeCardState.interval === 0 ? 'New' : `${activeCardState.interval}d`}
-              </span>
+      )}
+
+      {/* TAB 2: CARD COLLECTOR & BROWSER */}
+      {hubTab === 'collect' && (
+        <div className="space-y-4">
+          {/* Search + Status Filters */}
+          <div className="flex flex-col md:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search Czech or English across your collection..."
+                className="w-full rounded-2xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 pl-10 pr-4 py-2.5 text-sm text-stone-900 dark:text-stone-50 focus:outline-none focus:border-[#1D4E89]"
+              />
             </div>
 
-            {/* 3D Flip Card */}
-            <div
-              className="perspective-1000 cursor-pointer select-none"
-              onClick={() => setFlipped((f) => !f)}
-            >
-              <div
-                className={`relative w-full min-h-72 sm:min-h-80 transition-transform duration-500 transform-style-3d ${
-                  flipped ? 'rotate-y-180' : ''
-                }`}
-              >
-                {/* FRONT */}
-                <div className="absolute inset-0 backface-hidden rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 shadow-sm flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <GenderBadge gender={activeItem.gender} />
-                    <AudioButton
-                      text={activeItem.czech}
-                      rate={progress.speechRate}
-                      showSlowOption
-                    />
-                  </div>
-
-                  <div className="text-center my-auto py-4">
-                    <div className="font-display text-4xl sm:text-5xl font-bold text-stone-900 dark:text-stone-50">
-                      {activeItem.czech}
-                    </div>
-                    <div className="mt-4 flex items-center justify-center gap-2 text-sm">
-                      <SyllableStress syllables={activeItem.syllables} />
-                    </div>
-                    <div className="mt-2 text-xs text-stone-500 dark:text-stone-400">
-                      {activeItem.phonetic}{' '}
-                      <span className="font-mono-ipa ml-1">{activeItem.ipa}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-stone-400">
-                    <RotateCw className="w-3.5 h-3.5" />
-                    Tap card or press Space to reveal meaning
-                  </div>
-                </div>
-
-                {/* BACK */}
-                <div className="absolute inset-0 backface-hidden rotate-y-180 rounded-3xl border border-[#1D4E89]/30 dark:border-sky-800/50 bg-gradient-to-br from-[#FFFDF9] to-[#F3F6FA] dark:from-stone-900 dark:to-slate-900 p-6 sm:p-8 shadow-sm flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-sky-400">
-                      {activeItem.czech}
-                    </span>
-                    <AudioButton text={activeItem.czech} rate={progress.speechRate} size="sm" label="Listen" />
-                  </div>
-
-                  <div className="text-center my-auto py-3 space-y-2">
-                    <div className="font-display text-3xl sm:text-4xl font-bold text-stone-900 dark:text-stone-50">
-                      {activeItem.english}
-                    </div>
-                    {activeItem.literal && (
-                      <div className="text-xs italic text-stone-500 dark:text-stone-400">
-                        Literal: “{activeItem.literal}”
-                      </div>
-                    )}
-                    {activeItem.tip && (
-                      <p className="mt-3 max-w-md mx-auto text-xs sm:text-sm text-stone-600 dark:text-stone-300 bg-white/80 dark:bg-stone-800/70 rounded-2xl p-3 border border-stone-200/70 dark:border-stone-700/70">
-                        {activeItem.tip}
-                      </p>
-                    )}
-                    {activeItem.exampleCz && (
-                      <div className="pt-2 text-xs text-stone-600 dark:text-stone-300">
-                        <strong>Example:</strong> {activeItem.exampleCz} —{' '}
-                        <em>{activeItem.exampleEn}</em>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="text-center text-xs text-stone-400">
-                    How well did you recall this?
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Rating Buttons */}
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  {
-                    rating: 'again' as const,
-                    label: 'Again',
-                    key: '1',
-                    cls: 'border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100',
-                  },
-                  {
-                    rating: 'hard' as const,
-                    label: 'Hard',
-                    key: '2',
-                    cls: 'border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100',
-                  },
-                  {
-                    rating: 'good' as const,
-                    label: 'Good',
-                    key: '3',
-                    cls: 'border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/30 text-[#1D4E89] dark:text-sky-300 hover:bg-sky-100',
-                  },
-                  {
-                    rating: 'easy' as const,
-                    label: 'Easy',
-                    key: '4',
-                    cls: 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100',
-                  },
-                ]
-              ).map((btn) => (
+                  { id: 'all', label: 'All' },
+                  { id: 'collected', label: 'Collected' },
+                  { id: 'uncollected', label: 'Uncollected' },
+                  { id: 'due', label: 'Due' },
+                  { id: 'mature', label: 'Mature' },
+                  { id: 'suspended', label: 'Suspended' },
+                ] as const
+              ).map((s) => (
                 <button
-                  key={btn.rating}
+                  key={s.id}
                   type="button"
-                  disabled={!flipped}
-                  onClick={() => handleRate(btn.rating)}
-                  className={`rounded-2xl border py-3 px-2 text-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${btn.cls}`}
+                  onClick={() => setStatusFilter(s.id)}
+                  className={`rounded-xl px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                    statusFilter === s.id
+                      ? 'bg-[#1D4E89] text-white'
+                      : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-300 hover:border-[#1D4E89]'
+                  }`}
                 >
-                  <div className="text-xs sm:text-sm font-bold">
-                    {btn.label}
-                  </div>
-                  <div className="text-[11px] opacity-75 mt-0.5">
-                    {previewNextInterval(activeCardState, btn.rating)} · [{btn.key}]
-                  </div>
+                  {s.label}
                 </button>
               ))}
             </div>
           </div>
-        )
+
+          {/* Topic Filter Pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {TOPIC_FILTERS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTopicFilter(t.id)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold border transition cursor-pointer ${
+                  topicFilter === t.id
+                    ? 'border-[#C83E37] bg-[#C83E37] text-white'
+                    : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:border-[#1D4E89]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Collection Cards Grid */}
+          {filteredCards.length === 0 ? (
+            <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-8 text-center text-sm text-stone-500">
+              No flashcards match your current filter. Try clearing the search or switching status to <strong>All</strong>.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {filteredCards.map((item) => {
+                const card = progress.srsCards[item.id];
+                const isCollected = Boolean(card);
+                const isSuspended = Boolean(card?.suspended);
+                const isRevealed = !hideMeanings || Boolean(revealedIds[item.id]);
+
+                const ankiBadge = !card
+                  ? { label: 'Uncollected', cls: 'bg-stone-100 dark:bg-stone-800 text-stone-500' }
+                  : isSuspended
+                    ? { label: 'Suspended', cls: 'bg-stone-200 dark:bg-stone-800 text-stone-500 line-through' }
+                    : card.interval >= 4
+                      ? {
+                          label: `Mature · ${card.interval}d`,
+                          cls: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+                        }
+                      : card.repetitions === 0
+                        ? { label: 'New', cls: 'bg-sky-500/12 text-sky-700 dark:text-sky-300' }
+                        : {
+                            label: `Learning · ${card.interval}d`,
+                            cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                          };
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => {
+                      if (hideMeanings) {
+                        setRevealedIds((prev) => ({
+                          ...prev,
+                          [item.id]: !prev[item.id],
+                        }));
+                      }
+                    }}
+                    className={`rounded-2xl border p-4 shadow-xs flex flex-col justify-between gap-3 transition ${
+                      hideMeanings ? 'cursor-pointer' : ''
+                    } ${
+                      isCollected
+                        ? 'border-[#1D4E89]/30 dark:border-sky-900/60 bg-white dark:bg-stone-900'
+                        : 'border-stone-200 dark:border-stone-800 bg-[#FAF8F5]/70 dark:bg-stone-900/60'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${ankiBadge.cls}`}
+                        >
+                          {ankiBadge.label}
+                        </span>
+                        <GenderBadge gender={item.gender} />
+                      </div>
+
+                      <div className="mt-2.5">
+                        <div className="font-display text-xl font-bold text-stone-900 dark:text-stone-50">
+                          {item.czech}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <SyllableStress syllables={item.syllables} />
+                          <span className="text-stone-400">·</span>
+                          <span className="font-mono-ipa text-stone-500 dark:text-stone-400">
+                            {item.phonetic}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 min-h-6">
+                        {isRevealed ? (
+                          <div className="text-sm font-semibold text-[#1D4E89] dark:text-sky-300">
+                            {item.english}
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1 text-xs italic text-stone-400">
+                            <Eye className="w-3.5 h-3.5" />
+                            Tap card to reveal English
+                          </div>
+                        )}
+                      </div>
+
+                      {isRevealed && item.tip && (
+                        <p className="mt-2 text-[11px] text-stone-500 dark:text-stone-400 line-clamp-2">
+                          {item.tip}
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className="pt-2.5 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <AudioButton text={item.czech} rate={progress.speechRate} size="sm" />
+
+                      <div className="flex items-center gap-1.5">
+                        {isCollected ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onToggleSuspend(item.id)}
+                              title={isSuspended ? 'Unsuspend card' : 'Suspend card'}
+                              className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                isSuspended
+                                  ? 'border-amber-300 text-amber-700 bg-amber-50 dark:bg-amber-950/30'
+                                  : 'border-stone-200 dark:border-stone-700 text-stone-400 hover:text-amber-600'
+                              }`}
+                            >
+                              <Ban className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveFromSrs(item.id)}
+                              title="Remove from collected deck"
+                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/12 hover:bg-rose-500/15 text-emerald-700 hover:text-rose-700 dark:text-emerald-300 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer"
+                            >
+                              <Check className="w-3 h-3" />
+                              Collected
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onAddToSrs([item.id])}
+                            className="inline-flex items-center gap-1 rounded-xl border border-[#1D4E89] text-[#1D4E89] dark:text-sky-300 hover:bg-[#1D4E89] hover:text-white px-2.5 py-1 text-[11px] font-bold transition cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Collect
+                          </button>
+                        )}
+                        {item.unitId === 'custom' && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveFromSrs(item.id)}
+                            title="Delete custom card"
+                            className="rounded-lg p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* CREATE CUSTOM ANKI CARD MODAL */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-2xl font-bold text-stone-900 dark:text-stone-50">
+                Create Custom Anki Card
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCustom} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-500 mb-1">
+                  Czech Word or Phrase *
+                </label>
+                <input
+                  ref={czechInputRef}
+                  type="text"
+                  required
+                  value={newCzech}
+                  onChange={(e) => setNewCzech(e.target.value)}
+                  placeholder="e.g. Rád tě poznávám"
+                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-3.5 py-2.5 text-sm font-semibold text-stone-900 dark:text-stone-50 focus:outline-none focus:border-[#1D4E89]"
+                />
+                <div className="mt-2">
+                  <DiacriticBar compact onInsert={insertCzechAtCursor} />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-500 mb-1">
+                  English Meaning *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newEnglish}
+                  onChange={(e) => setNewEnglish(e.target.value)}
+                  placeholder="e.g. Nice to meet you"
+                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-3.5 py-2.5 text-sm text-stone-900 dark:text-stone-50 focus:outline-none focus:border-[#1D4E89]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-stone-500 mb-1">
+                    Phonetic Hint (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newPhonetic}
+                    onChange={(e) => setNewPhonetic(e.target.value)}
+                    placeholder="e.g. RAAT tye POZ-naa-vaam"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-3 py-2 text-xs text-stone-900 dark:text-stone-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-stone-500 mb-1">
+                    Gender
+                  </label>
+                  <select
+                    value={newGender}
+                    onChange={(e) => setNewGender(e.target.value as Gender)}
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-3 py-2 text-xs text-stone-900 dark:text-stone-50"
+                  >
+                    <option value="none">None / Phrase</option>
+                    <option value="m">ten (Masculine)</option>
+                    <option value="f">ta (Feminine)</option>
+                    <option value="n">to (Neuter)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-500 mb-1">
+                  Memory Note / Example (optional)
+                </label>
+                <input
+                  type="text"
+                  value={newTip}
+                  onChange={(e) => setNewTip(e.target.value)}
+                  placeholder="Where you heard it or how to remember it..."
+                  className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-3 py-2 text-xs text-stone-900 dark:text-stone-50"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="rounded-xl border border-stone-200 dark:border-stone-700 px-4 py-2 text-xs font-bold text-stone-600 dark:text-stone-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#C83E37] hover:bg-[#ad322c] text-white px-5 py-2 text-xs font-bold cursor-pointer"
+                >
+                  Save & Collect Card
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -113,6 +113,7 @@ export function getDefaultProgress(): UserProgress {
     dailyGoalXp: 50,
     completedLessonIds: [],
     srsCards: {},
+    customVocab: [],
     speechRate: 1,
     darkMode: false,
     soundEffects: true,
@@ -144,6 +145,7 @@ export function loadProgress(): UserProgress {
       streak,
       dailyXp,
       srsCards: parsed.srsCards ?? {},
+      customVocab: parsed.customVocab ?? [],
       completedLessonIds: parsed.completedLessonIds ?? [],
     };
   } catch {
