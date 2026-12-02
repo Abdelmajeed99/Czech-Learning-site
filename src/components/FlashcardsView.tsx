@@ -20,6 +20,19 @@ interface FlashcardsViewProps {
 
 type DeckMode = 'due' | 'unlocked' | 'all';
 
+const TOPIC_FILTERS: Array<{ id: string; label: string }> = [
+  { id: 'all', label: 'All Topics' },
+  { id: 'common', label: 'Most Common' },
+  { id: 'romance', label: 'Romance ❤️' },
+  { id: 'expressions', label: 'Spoken Expressions' },
+  { id: 'greetings', label: 'Greetings' },
+  { id: 'food', label: 'Café & Food' },
+  { id: 'travel', label: 'Travel & City' },
+  { id: 'time', label: 'Time & Days' },
+  { id: 'verbs', label: 'Verbs' },
+  { id: 'numbers', label: 'Numbers' },
+];
+
 export function FlashcardsView({
   progress,
   nowMs,
@@ -27,10 +40,14 @@ export function FlashcardsView({
   onUnlockAllStarterCards,
 }: FlashcardsViewProps) {
   const [mode, setMode] = useState<DeckMode>('due');
+  const [topic, setTopic] = useState<string>('all');
   const [flipped, setFlipped] = useState(false);
   const [cursor, setCursor] = useState(0);
 
   const unlockedCount = Object.keys(progress.srsCards).length;
+  const masteredCount = Object.values(progress.srsCards).filter(
+    (c) => c.interval >= 4
+  ).length;
 
   const dueIds = useMemo(
     () =>
@@ -42,16 +59,20 @@ export function FlashcardsView({
   );
 
   const deckItems: VocabItem[] = useMemo(() => {
+    let base: VocabItem[];
     if (mode === 'due') {
-      return dueIds.map((id) => VOCAB_BY_ID[id]).filter(Boolean);
-    }
-    if (mode === 'unlocked') {
-      return Object.keys(progress.srsCards)
+      base = dueIds.map((id) => VOCAB_BY_ID[id]).filter(Boolean);
+    } else if (mode === 'unlocked') {
+      base = Object.keys(progress.srsCards)
         .map((id) => VOCAB_BY_ID[id])
         .filter(Boolean);
+    } else {
+      base = VOCAB_LIST;
     }
-    return VOCAB_LIST;
-  }, [mode, dueIds, progress.srsCards]);
+
+    if (topic === 'all') return base;
+    return base.filter((v) => v.tags?.includes(topic));
+  }, [mode, dueIds, progress.srsCards, topic]);
 
   const activeItem = deckItems[cursor % Math.max(1, deckItems.length)];
   const activeCardState = activeItem
@@ -85,7 +106,7 @@ export function FlashcardsView({
         e.preventDefault();
         setFlipped((f) => !f);
       } else if (e.key.toLowerCase() === 'a') {
-        speakCzech(activeItem.czech, progress.speechRate);
+        void speakCzech(activeItem.czech, progress.speechRate);
       } else if (flipped) {
         if (e.key === '1') handleRate('again');
         if (e.key === '2') handleRate('hard');
@@ -98,22 +119,35 @@ export function FlashcardsView({
   }, [activeItem, flipped, handleRate, progress.speechRate]);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-sky-400">
             <Layers className="w-3.5 h-3.5" />
-            SM-2 Spaced Repetition
+            SM-2 Spaced Repetition · {VOCAB_LIST.length} Total Words
           </span>
           <h1 className="font-display text-3xl font-bold text-stone-900 dark:text-stone-50 mt-1">
             Kartičky (Flashcards)
           </h1>
           <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-            Review words right before you’d forget them. Shortcuts: <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">Space</kbd> flip · <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">A</kbd> audio · <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">1–4</kbd> rate.
+            Mastered: <strong>{masteredCount}</strong> · Unlocked:{' '}
+            <strong>{unlockedCount}</strong> · Shortcuts:{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">
+              Space
+            </kbd>{' '}
+            flip ·{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">
+              A
+            </kbd>{' '}
+            audio ·{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-stone-800 text-xs">
+              1–4
+            </kbd>{' '}
+            rate
           </p>
         </div>
 
-        <div className="flex bg-stone-200/70 dark:bg-stone-800 p-1 rounded-2xl">
+        <div className="flex bg-stone-200/70 dark:bg-stone-800 p-1 rounded-2xl shrink-0">
           {(
             [
               { id: 'due', label: `Due (${dueIds.length})` },
@@ -141,6 +175,28 @@ export function FlashcardsView({
         </div>
       </div>
 
+      {/* Topic Filter Bar */}
+      <div className="flex flex-wrap gap-1.5">
+        {TOPIC_FILTERS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setTopic(t.id);
+              setCursor(0);
+              setFlipped(false);
+            }}
+            className={`rounded-full px-3 py-1 text-xs font-semibold border transition cursor-pointer ${
+              topic === t.id
+                ? 'border-[#C83E37] bg-[#C83E37] text-white'
+                : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:border-[#1D4E89]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {/* Empty State */}
       {deckItems.length === 0 ? (
         <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-8 text-center shadow-xs">
@@ -148,14 +204,18 @@ export function FlashcardsView({
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <h2 className="font-display text-2xl font-bold text-stone-900 dark:text-stone-50">
-            {unlockedCount === 0
-              ? 'No flashcards unlocked yet'
-              : 'All due cards reviewed!'}
+            {topic !== 'all'
+              ? 'No cards match this filter in the current view'
+              : unlockedCount === 0
+                ? 'No flashcards unlocked yet'
+                : 'All due cards reviewed!'}
           </h2>
           <p className="text-sm text-stone-600 dark:text-stone-400 mt-2 max-w-md mx-auto">
-            {unlockedCount === 0
-              ? 'Complete Lesson 1 on the Learning Path to unlock your first words automatically, or load the full starter deck now.'
-              : 'Great consistency! You can switch to "All" to preview upcoming A1 vocabulary or continue your next lesson.'}
+            {topic !== 'all'
+              ? 'Switch to "All" mode above to study every card in this topic right away, or reset the topic filter.'
+              : unlockedCount === 0
+                ? 'Complete Lesson 1 on the Learning Path to unlock your first words automatically, or load all 100+ starter cards now.'
+                : 'Great consistency! Switch to "All" to drill any topic ahead of schedule or continue your next lesson.'}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -167,16 +227,16 @@ export function FlashcardsView({
               }}
               className="rounded-2xl bg-[#1D4E89] hover:bg-[#163d6b] text-white px-5 py-2.5 text-sm font-semibold transition cursor-pointer"
             >
-              Browse All {VOCAB_LIST.length} Starter Cards
+              Study All {VOCAB_LIST.length} Cards
             </button>
-            {unlockedCount === 0 && (
+            {unlockedCount < VOCAB_LIST.length && (
               <button
                 type="button"
                 onClick={onUnlockAllStarterCards}
                 className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-300 dark:border-stone-700 px-4 py-2.5 text-sm font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-[#D97706]" />
-                Add All Starter Words to SRS
+                Unlock All {VOCAB_LIST.length} Cards in SRS
               </button>
             )}
           </div>

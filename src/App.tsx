@@ -4,6 +4,7 @@ import {
   Compass,
   Flame,
   GraduationCap,
+  Heart,
   Layers,
   MessageCircle,
   Moon,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  TrendingUp,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -40,6 +42,8 @@ import { FlashcardsView } from './components/FlashcardsView';
 import { PracticeArenaView } from './components/PracticeArenaView';
 import { GrammarGuideView } from './components/GrammarGuideView';
 import { PhrasebookView } from './components/PhrasebookView';
+import { CommonWordsView } from './components/CommonWordsView';
+import { RomanticView } from './components/RomanticView';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -51,6 +55,8 @@ const NAV_ITEMS: Array<{
   { id: 'path', label: 'Learn Path', mobileLabel: 'Path', czech: 'Kurz', icon: GraduationCap },
   { id: 'sounds', label: 'Sound Lab', mobileLabel: 'Sounds', czech: 'Zvuky', icon: Compass },
   { id: 'flashcards', label: 'Flashcards', mobileLabel: 'Cards', czech: 'Kartičky', icon: Layers },
+  { id: 'common', label: 'Common Words', mobileLabel: 'Common', czech: 'Nejčastější', icon: TrendingUp },
+  { id: 'romantic', label: 'Romance', mobileLabel: 'Romance', czech: 'Romantika', icon: Heart },
   { id: 'practice', label: 'Practice', mobileLabel: 'Practice', czech: 'Cvičení', icon: Target },
   { id: 'grammar', label: 'Grammar', mobileLabel: 'Grammar', czech: 'Gramatika', icon: BookMarked },
   { id: 'phrasebook', label: 'Phrasebook', mobileLabel: 'Phrases', czech: 'Fráze', icon: MessageCircle },
@@ -149,11 +155,25 @@ export function App() {
   };
 
   const handleUnlockAllStarterCards = () => {
+    setNowMs(Date.now());
     setProgress((prev) => {
       const srsCards = { ...prev.srsCards };
       for (const v of VOCAB_LIST) {
         if (!srsCards[v.id]) {
           srsCards[v.id] = createInitialSRSCard(v.id);
+        }
+      }
+      return { ...prev, srsCards };
+    });
+  };
+
+  const handleAddToSrs = (vocabIds: string[]) => {
+    setNowMs(Date.now());
+    setProgress((prev) => {
+      const srsCards = { ...prev.srsCards };
+      for (const id of vocabIds) {
+        if (!srsCards[id]) {
+          srsCards[id] = createInitialSRSCard(id);
         }
       }
       return { ...prev, srsCards };
@@ -336,7 +356,7 @@ export function App() {
       <div className="flex-1 max-w-7xl w-full mx-auto flex">
         {/* Desktop Sidebar */}
         {!activeLesson && (
-          <aside className="hidden lg:flex flex-col justify-between w-60 shrink-0 border-r border-stone-200/80 dark:border-stone-800/80 px-4 py-6">
+          <aside className="hidden lg:flex flex-col justify-between w-64 shrink-0 border-r border-stone-200/80 dark:border-stone-800/80 px-4 py-6">
             <nav className="space-y-1.5 sticky top-22">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -346,15 +366,15 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition cursor-pointer ${
                       active
                         ? 'bg-[#1D4E89] text-white shadow-xs'
                         : 'text-stone-700 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-800/70'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="w-4 h-4" />
-                      <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="whitespace-nowrap">{item.label}</span>
                     </span>
                     {item.id === 'flashcards' && dueCount > 0 ? (
                       <span
@@ -459,6 +479,22 @@ export function App() {
                   onUnlockAllStarterCards={handleUnlockAllStarterCards}
                 />
               )}
+              {activeTab === 'common' && (
+                <CommonWordsView
+                  speechRate={progress.speechRate}
+                  srsCards={progress.srsCards}
+                  onAddToSrs={handleAddToSrs}
+                />
+              )}
+              {activeTab === 'romantic' && (
+                <RomanticView
+                  speechRate={progress.speechRate}
+                  soundEffects={progress.soundEffects}
+                  srsCards={progress.srsCards}
+                  onAddToSrs={handleAddToSrs}
+                  onStartLesson={(lesson) => setActiveLesson(lesson)}
+                />
+              )}
               {activeTab === 'practice' && (
                 <PracticeArenaView
                   speechRate={progress.speechRate}
@@ -479,7 +515,7 @@ export function App() {
 
       {/* Mobile Bottom Nav */}
       {!activeLesson && (
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-stone-200 dark:border-stone-800 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md px-1 py-1.5 flex items-center justify-between">
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-stone-200 dark:border-stone-800 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md px-1.5 py-1.5 flex items-center gap-0.5 overflow-x-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -488,14 +524,14 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex-1 min-w-0 flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-bold transition cursor-pointer ${
+                className={`relative min-w-[58px] shrink-0 flex flex-col items-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
                   active
-                    ? 'text-[#C83E37] dark:text-rose-400'
+                    ? 'text-[#C83E37] dark:text-rose-400 bg-[#C83E37]/8 dark:bg-rose-950/30'
                     : 'text-stone-500 dark:text-stone-400'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate max-w-full">{item.mobileLabel}</span>
+                <span className="whitespace-nowrap">{item.mobileLabel}</span>
                 {item.id === 'flashcards' && dueCount > 0 && (
                   <span className="absolute -top-0.5 right-1.5 w-4 h-4 rounded-full bg-[#C83E37] text-white text-[9px] flex items-center justify-center">
                     {dueCount > 9 ? '9+' : dueCount}
