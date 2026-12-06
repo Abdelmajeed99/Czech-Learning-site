@@ -5,6 +5,7 @@ import { createInitialSRSCard, previewNextInterval } from '../utils/srs';
 import { speakCzech } from '../utils/speech';
 import { AudioButton } from './AudioButton';
 import { GenderBadge } from './GenderBadge';
+import { ShadowControl } from './ShadowControl';
 import { SyllableStress } from './SyllableStress';
 
 interface AnkiStudySessionProps {
@@ -183,9 +184,12 @@ export function AnkiStudySession({
               </div>
             </div>
 
-            <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-stone-400">
-              <RotateCw className="w-3.5 h-3.5" />
-              Space / Tap to Show Answer · A for Audio
+            <div className="flex flex-col items-center gap-2">
+              <ShadowControl text={activeItem.czech} rate={speechRate} compact />
+              <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-stone-400">
+                <RotateCw className="w-3.5 h-3.5" />
+                Space / Tap to Show Answer · A for Audio
+              </div>
             </div>
           </div>
 

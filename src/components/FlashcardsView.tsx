@@ -21,6 +21,7 @@ import { AnkiStudySession } from './AnkiStudySession';
 import { AudioButton } from './AudioButton';
 import { DiacriticBar } from './DiacriticBar';
 import { GenderBadge } from './GenderBadge';
+import { ShadowControl } from './ShadowControl';
 import { SyllableStress } from './SyllableStress';
 
 interface FlashcardsViewProps {
@@ -658,57 +659,60 @@ export function FlashcardsView({
                     </div>
 
                     <div
-                      className="pt-2.5 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2"
+                      className="pt-2.5 border-t border-stone-100 dark:border-stone-800 space-y-2"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <AudioButton text={item.czech} rate={progress.speechRate} size="sm" />
+                      <div className="flex items-center justify-between gap-2">
+                        <AudioButton text={item.czech} rate={progress.speechRate} size="sm" />
 
-                      <div className="flex items-center gap-1.5">
-                        {isCollected ? (
-                          <>
+                        <div className="flex items-center gap-1.5">
+                          {isCollected ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onToggleSuspend(item.id)}
+                                title={isSuspended ? 'Unsuspend card' : 'Suspend card'}
+                                className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                  isSuspended
+                                    ? 'border-amber-300 text-amber-700 bg-amber-50 dark:bg-amber-950/30'
+                                    : 'border-stone-200 dark:border-stone-700 text-stone-400 hover:text-amber-600'
+                                }`}
+                              >
+                                <Ban className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveFromSrs(item.id)}
+                                title="Remove from collected deck"
+                                className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/12 hover:bg-rose-500/15 text-emerald-700 hover:text-rose-700 dark:text-emerald-300 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer"
+                              >
+                                <Check className="w-3 h-3" />
+                                Collected
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => onToggleSuspend(item.id)}
-                              title={isSuspended ? 'Unsuspend card' : 'Suspend card'}
-                              className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                                isSuspended
-                                  ? 'border-amber-300 text-amber-700 bg-amber-50 dark:bg-amber-950/30'
-                                  : 'border-stone-200 dark:border-stone-700 text-stone-400 hover:text-amber-600'
-                              }`}
+                              onClick={() => onAddToSrs([item.id])}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[#1D4E89] text-[#1D4E89] dark:text-sky-300 hover:bg-[#1D4E89] hover:text-white px-2.5 py-1 text-[11px] font-bold transition cursor-pointer"
                             >
-                              <Ban className="w-3 h-3" />
+                              <Plus className="w-3 h-3" />
+                              Collect
                             </button>
+                          )}
+                          {item.unitId === 'custom' && (
                             <button
                               type="button"
                               onClick={() => onRemoveFromSrs(item.id)}
-                              title="Remove from collected deck"
-                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/12 hover:bg-rose-500/15 text-emerald-700 hover:text-rose-700 dark:text-emerald-300 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer"
+                              title="Delete custom card"
+                              className="rounded-lg p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
                             >
-                              <Check className="w-3 h-3" />
-                              Collected
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onAddToSrs([item.id])}
-                            className="inline-flex items-center gap-1 rounded-xl border border-[#1D4E89] text-[#1D4E89] dark:text-sky-300 hover:bg-[#1D4E89] hover:text-white px-2.5 py-1 text-[11px] font-bold transition cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                            Collect
-                          </button>
-                        )}
-                        {item.unitId === 'custom' && (
-                          <button
-                            type="button"
-                            onClick={() => onRemoveFromSrs(item.id)}
-                            title="Delete custom card"
-                            className="rounded-lg p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                          )}
+                        </div>
                       </div>
+                      <ShadowControl text={item.czech} rate={progress.speechRate} compact />
                     </div>
                   </div>
                 );

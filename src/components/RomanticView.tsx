@@ -12,6 +12,7 @@ import { PRAGUE_DATE_DIALOGUE, ROMANTIC_PHRASES } from '../data/romantic';
 import { UNITS } from '../data/curriculum';
 import type { Lesson, RomanticPhraseEntry, SRSCardState } from '../types';
 import { AudioButton } from './AudioButton';
+import { ShadowControl } from './ShadowControl';
 import { playFeedbackTone, speakCzech } from '../utils/speech';
 
 interface RomanticViewProps {
@@ -319,7 +320,7 @@ export function RomanticView({
                 </p>
               </div>
 
-              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between">
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
                 <AudioButton
                   text={item.czech}
                   rate={speechRate}
@@ -327,6 +328,7 @@ export function RomanticView({
                   size="sm"
                   label="Speak"
                 />
+                <ShadowControl text={item.czech} rate={speechRate} compact />
               </div>
             </div>
           ))}

@@ -53,10 +53,10 @@ export const GOLDEN_RULES = [
   {
     id: 'first-syllable-stress',
     number: '02',
-    title: 'Stress Is ALWAYS on Syllable #1',
+    title: 'Stress Is Almost Always on Syllable #1 (Per Word Group)',
     czechTag: 'Přízvuk na první slabice',
     summary:
-      'No matter how long a word is or where long accents (á, í, ú) appear, your voice ALWAYS emphasizes the very first syllable.',
+      'No matter how long a word is or where long accents (á, í, ú) appear, your voice almost always emphasizes the first syllable of each word group.',
     tip: 'Short prepositions (na, v, do, s, z) steal the stress and fuse onto the next word: "na zdraví" → NA-zdra-vee.',
     examples: [
       { word: 'kamarád', breakdown: 'KA-ma-raat', meaning: 'friend (stress KA, hold rá)' },

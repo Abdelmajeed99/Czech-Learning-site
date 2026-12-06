@@ -4,6 +4,7 @@ import { COMMON_WORDS_LIST } from '../data/commonWords';
 import type { CommonWordEntry, SRSCardState } from '../types';
 import { normalizeCzechForComparison } from '../utils/srs';
 import { AudioButton } from './AudioButton';
+import { ShadowControl } from './ShadowControl';
 import { SyllableStress } from './SyllableStress';
 
 interface CommonWordsViewProps {
@@ -197,7 +198,7 @@ export function CommonWordsView({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between">
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
                 <AudioButton
                   text={item.czech.split(' / ')[0].replace(/\s*\(.*?\)/g, '')}
                   rate={speechRate}
@@ -205,6 +206,7 @@ export function CommonWordsView({
                   size="sm"
                   label="Word"
                 />
+                <ShadowControl text={item.exampleCz} rate={speechRate} compact />
               </div>
             </div>
           );

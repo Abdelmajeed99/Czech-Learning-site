@@ -4,6 +4,7 @@ import { PHRASEBOOK } from '../data/phrasebook';
 import type { PhraseEntry } from '../data/phrasebook';
 import { normalizeCzechForComparison } from '../utils/srs';
 import { AudioButton } from './AudioButton';
+import { ShadowControl } from './ShadowControl';
 
 interface PhrasebookViewProps {
   speechRate: 0.65 | 1;
@@ -124,7 +125,7 @@ export function PhrasebookView({ speechRate }: PhrasebookViewProps) {
               )}
             </div>
 
-            <div className="pt-2 border-t border-stone-100 dark:border-stone-800">
+            <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
               <AudioButton
                 text={item.czech}
                 rate={speechRate}
@@ -132,6 +133,7 @@ export function PhrasebookView({ speechRate }: PhrasebookViewProps) {
                 size="sm"
                 label="Speak"
               />
+              <ShadowControl text={item.czech} rate={speechRate} compact />
             </div>
           </div>
         ))}

@@ -596,9 +596,9 @@ export const UNITS: Unit[] = [
         xpReward: 30,
         concept: {
           badge: 'Level 0 Kickoff',
-          title: 'Czech reads exactly how it looks!',
+          title: 'Czech reads almost like it looks!',
           summary:
-            'Unlike English ("though / through / tough"), Czech is phonetic. Every letter keeps one predictable sound, and stress is ALWAYS on the first syllable.',
+            'Unlike English ("though / through / tough"), Czech is phonetic. Every letter keeps one predictable sound, and stress is almost always on the first syllable of each word group.',
           bullets: [
             {
               label: 'Čárka (´) = Stretch the vowel',
@@ -640,7 +640,7 @@ export const UNITS: Unit[] = [
           {
             id: 'u0-l1-e3',
             type: 'choice',
-            prompt: 'Where does the stress fall in the word "prosím"?',
+            prompt: 'Where does the stress usually fall in the word "prosím"?',
             czechTarget: 'prosím',
             options: [
               'On the first syllable: PRO-sím',
@@ -648,7 +648,7 @@ export const UNITS: Unit[] = [
               'Both syllables are unstressed',
             ],
             answer: 'On the first syllable: PRO-sím',
-            explanation: 'Stress is ALWAYS on the very first syllable!',
+            explanation: 'Stress is almost always on the first syllable of each word group! The í just means you hold the "ee" sound longer.',
           },
           {
             id: 'u0-l1-e4',

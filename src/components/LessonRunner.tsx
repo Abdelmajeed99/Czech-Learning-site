@@ -18,6 +18,7 @@ import { AudioButton } from './AudioButton';
 import { SyllableStress } from './SyllableStress';
 import { GenderBadge } from './GenderBadge';
 import { DiacriticBar } from './DiacriticBar';
+import { ShadowControl } from './ShadowControl';
 
 interface LessonRunnerProps {
   lesson: Lesson;
@@ -265,7 +266,7 @@ export function LessonRunner({
         <div className="space-y-5">
           <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
             <span>
-              <strong>Tip:</strong> Underlined red syllables show where your voice puts the stress (always Syllable #1!). Tap the speaker to listen.
+              <strong>Tip:</strong> Underlined red syllables show where your voice puts the stress (almost always Syllable #1, per word group). Tap the speaker to listen.
             </span>
           </div>
 
@@ -306,13 +307,16 @@ export function LessonRunner({
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between">
-                  <AudioButton text={item.czech} rate={speechRate} showSlowOption size="sm" label="Listen" />
-                  {item.literal && (
-                    <span className="text-[11px] italic text-stone-400">
-                      Lit: “{item.literal}”
-                    </span>
-                  )}
+                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <AudioButton text={item.czech} rate={speechRate} showSlowOption size="sm" label="Listen" />
+                    {item.literal && (
+                      <span className="text-[11px] italic text-stone-400">
+                        Lit: “{item.literal}”
+                      </span>
+                    )}
+                  </div>
+                  <ShadowControl text={item.czech} rate={speechRate} compact />
                 </div>
               </div>
             ))}
