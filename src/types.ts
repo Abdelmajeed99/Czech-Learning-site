@@ -39,6 +39,9 @@ export type ExerciseType =
   | 'audio-choice'
   | 'tile-builder'
   | 'diacritic-type'
+  | 'en-to-cz-type'
+  | 'dictation'
+  | 'cloze'
   | 'gender-sort';
 
 export interface Exercise {
@@ -49,6 +52,10 @@ export interface Exercise {
   czechTarget?: string;
   /** Optional audio text to play automatically or via button */
   audioText?: string;
+  /** Optional cloze sentence with _____ blank */
+  clozeTemplate?: string;
+  /** Optional English/infinitive hint for cloze or typing */
+  hint?: string;
   options?: string[];
   /** For tile-builder: target tokens in correct order */
   targetTokens?: string[];

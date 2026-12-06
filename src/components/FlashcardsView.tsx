@@ -95,8 +95,27 @@ const ANKI_DECKS: AnkiDeckDef[] = [
     filter: (v) => Boolean(v.tags?.includes('romance')),
   },
   {
+    id: 'deck-a2',
+    name: '07 · A2 Life: Family, Weather, Shopping, Health & Work',
+    czechTag: 'Cesta k A2',
+    description: 'Real-world A2 bridge topics & case/conjugation practice.',
+    filter: (v) =>
+      Boolean(
+        v.tags?.some((t) =>
+          ['family', 'weather', 'shopping', 'health', 'work', 'cases'].includes(t)
+        )
+      ),
+  },
+  {
+    id: 'deck-sentences',
+    name: '08 · Full Practice Sentences',
+    czechTag: 'Celé věty',
+    description: '95+ full Czech sentences built from every unit’s vocabulary.',
+    filter: (v) => Boolean(v.tags?.includes('sentence')),
+  },
+  {
     id: 'deck-custom',
-    name: '07 · My Custom Collected Cards',
+    name: '09 · My Custom Collected Cards',
     czechTag: 'Vlastní kartičky',
     description: 'Czech words and phrases you added yourself.',
     filter: (v) => v.unitId === 'custom',
@@ -105,6 +124,7 @@ const ANKI_DECKS: AnkiDeckDef[] = [
 
 const TOPIC_FILTERS = [
   { id: 'all', label: 'All Topics' },
+  { id: 'sentence', label: 'Sentences' },
   { id: 'custom', label: 'My Custom' },
   { id: 'common', label: 'Most Common' },
   { id: 'romance', label: 'Romance ❤️' },
@@ -114,6 +134,12 @@ const TOPIC_FILTERS = [
   { id: 'travel', label: 'Travel' },
   { id: 'time', label: 'Time & Days' },
   { id: 'verbs', label: 'Verbs' },
+  { id: 'cases', label: 'Cases' },
+  { id: 'family', label: 'Family' },
+  { id: 'weather', label: 'Weather' },
+  { id: 'shopping', label: 'Shopping' },
+  { id: 'health', label: 'Health' },
+  { id: 'work', label: 'Work' },
   { id: 'numbers', label: 'Numbers' },
 ];
 

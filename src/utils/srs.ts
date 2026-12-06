@@ -199,3 +199,28 @@ export function normalizeCzechForComparison(input: string, ignoreDiacritics = fa
   if (!ignoreDiacritics) return cleaned;
   return cleaned.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
+
+/**
+ * Returns the distinct Czech accented characters expected in `target`
+ * that were omitted (typed without diacritics) in `input`.
+ */
+export function findMissingDiacriticChars(input: string, target: string): string[] {
+  const cleanTarget = target.trim().toLowerCase().replace(/[.,!?¿¡"'„“‚‘():;]/g, '');
+  const cleanInput = input.trim().toLowerCase().replace(/[.,!?¿¡"'„“‚‘():;]/g, '');
+  const missing = new Set<string>();
+  const len = Math.min(cleanTarget.length, cleanInput.length);
+  for (let i = 0; i < len; i++) {
+    const tChar = cleanTarget[i];
+    const uChar = cleanInput[i];
+    const tBase = tChar.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (tChar !== tBase && tChar !== uChar) {
+      missing.add(tChar);
+    }
+  }
+  for (let i = len; i < cleanTarget.length; i++) {
+    const tChar = cleanTarget[i];
+    const tBase = tChar.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (tChar !== tBase) missing.add(tChar);
+  }
+  return Array.from(missing);
+}

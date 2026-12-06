@@ -1,6 +1,12 @@
 import type { Unit, VocabItem } from '../types';
+import {
+  EXTRA_UNITS,
+  EXTRA_VOCAB_LIST,
+  enrichUnitsWithTypingAndDictation,
+} from './curriculumAddons';
+import { UNIT_SENTENCE_CARDS } from './unitEnhancements';
 
-export const VOCAB_LIST: VocabItem[] = [
+const BASE_VOCAB_LIST: VocabItem[] = [
   // ========================
   // UNIT 0: First Contact
   // ========================
@@ -572,11 +578,17 @@ export const VOCAB_LIST: VocabItem[] = [
   { id: 'v-to-bylo-skvele', czech: 'to bylo skvělé', english: 'that was great!', syllables: ['TO', 'by', 'lo', 'SKVĚ', 'lé'], phonetic: 'TO bi-lo SKVYE-leh', ipa: '[ˈto bɪlo ˈskvjɛlɛː]', gender: 'none', tip: 'Neuter "to" always pairs with "-lo" (bylo)!', unitId: 'u11', tags: ['common', 'expressions'] },
 ];
 
+export const VOCAB_LIST: VocabItem[] = [
+  ...BASE_VOCAB_LIST,
+  ...EXTRA_VOCAB_LIST,
+  ...UNIT_SENTENCE_CARDS,
+];
+
 export const VOCAB_BY_ID: Record<string, VocabItem> = Object.fromEntries(
   VOCAB_LIST.map((v) => [v.id, v])
 );
 
-export const UNITS: Unit[] = [
+const BASE_UNITS: Unit[] = [
   {
     id: 'u0',
     number: 0,
@@ -1727,3 +1739,8 @@ export const UNITS: Unit[] = [
     ],
   },
 ];
+
+export const UNITS: Unit[] = enrichUnitsWithTypingAndDictation(
+  [...BASE_UNITS, ...EXTRA_UNITS],
+  VOCAB_BY_ID
+);

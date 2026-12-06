@@ -12,7 +12,10 @@ import {
 } from 'lucide-react';
 import type { Lesson, VocabItem } from '../types';
 import { VOCAB_BY_ID } from '../data/curriculum';
-import { normalizeCzechForComparison } from '../utils/srs';
+import {
+  findMissingDiacriticChars,
+  normalizeCzechForComparison,
+} from '../utils/srs';
 import { playFeedbackTone, speakCzech } from '../utils/speech';
 import { AudioButton } from './AudioButton';
 import { SyllableStress } from './SyllableStress';
@@ -59,6 +62,7 @@ export function LessonRunner({
   const [typedAnswer, setTypedAnswer] = useState('');
   const [selectedTiles, setSelectedTiles] = useState<number[]>([]);
   const [status, setStatus] = useState<'idle' | 'diacritic-hint' | 'correct' | 'wrong'>('idle');
+  const [tolerantNote, setTolerantNote] = useState<string | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -113,6 +117,7 @@ export function LessonRunner({
     setTypedAnswer('');
     setSelectedTiles([]);
     setStatus('idle');
+    setTolerantNote(null);
   };
 
   const handleCheck = () => {
@@ -120,6 +125,7 @@ export function LessonRunner({
 
     let isCorrect = false;
     let isDiacriticOnlyMiss = false;
+    let nextTolerantNote: string | null = null;
 
     if (currentExercise.type === 'tile-builder') {
       const built = selectedTiles.map((idx) => tileBank[idx]).join(' ');
@@ -138,6 +144,27 @@ export function LessonRunner({
       } else if (loose) {
         isDiacriticOnlyMiss = true;
       }
+    } else if (
+      currentExercise.type === 'en-to-cz-type' ||
+      currentExercise.type === 'dictation' ||
+      currentExercise.type === 'cloze'
+    ) {
+      const exact =
+        normalizeCzechForComparison(typedAnswer, false) ===
+        normalizeCzechForComparison(currentExercise.answer, false);
+      const loose =
+        normalizeCzechForComparison(typedAnswer, true) ===
+        normalizeCzechForComparison(currentExercise.answer, true);
+      if (exact) {
+        isCorrect = true;
+      } else if (loose) {
+        isCorrect = true;
+        const missing = findMissingDiacriticChars(typedAnswer, currentExercise.answer);
+        nextTolerantNote =
+          missing.length > 0
+            ? `Close, missing ${missing.join(', ')} (exact: ${currentExercise.answer})`
+            : `Close! Watch the accent marks (exact: ${currentExercise.answer})`;
+      }
     } else {
       isCorrect = selectedOption === currentExercise.answer;
     }
@@ -150,13 +177,20 @@ export function LessonRunner({
 
     if (isCorrect) {
       setStatus('correct');
+      setTolerantNote(nextTolerantNote);
       setCorrectCount((c) => c + 1);
       playFeedbackTone('correct', soundEffects);
-      if (currentExercise.audioText || currentExercise.type === 'tile-builder') {
-        speakCzech(currentExercise.audioText ?? currentExercise.answer, speechRate);
+      if (
+        currentExercise.audioText ||
+        currentExercise.type === 'tile-builder' ||
+        currentExercise.type === 'en-to-cz-type' ||
+        currentExercise.type === 'dictation'
+      ) {
+        void speakCzech(currentExercise.audioText ?? currentExercise.answer, speechRate);
       }
     } else {
       setStatus('wrong');
+      setTolerantNote(null);
       playFeedbackTone('wrong', soundEffects);
     }
   };
@@ -173,11 +207,17 @@ export function LessonRunner({
     }
   };
 
+  const isTypingType =
+    currentExercise?.type === 'diacritic-type' ||
+    currentExercise?.type === 'en-to-cz-type' ||
+    currentExercise?.type === 'dictation' ||
+    currentExercise?.type === 'cloze';
+
   const canCheck =
     currentExercise &&
     (currentExercise.type === 'tile-builder'
       ? selectedTiles.length > 0
-      : currentExercise.type === 'diacritic-type'
+      : isTypingType
         ? typedAnswer.trim().length > 0
         : selectedOption !== null);
 
@@ -491,8 +531,35 @@ export function LessonRunner({
               </div>
             )}
 
-            {currentExercise.type === 'diacritic-type' && (
-              <div className="space-y-3">
+            {currentExercise.clozeTemplate && (
+              <div className="mt-4 rounded-2xl border border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800/70 p-4 space-y-1.5">
+                <div className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50">
+                  {currentExercise.clozeTemplate.split('_____').map((part, idx, arr) => (
+                    <span key={idx}>
+                      {part}
+                      {idx < arr.length - 1 && (
+                        <span className="inline-block min-w-20 mx-1 px-2 py-0.5 rounded-lg border-b-2 border-[#C83E37] bg-[#C83E37]/10 text-[#C83E37] dark:text-rose-300 text-center">
+                          {typedAnswer.trim() || '_____'}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                {currentExercise.hint && (
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    Hint: <strong>{currentExercise.hint}</strong>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isTypingType && (
+              <div className="space-y-3 mt-4">
+                {currentExercise.type === 'en-to-cz-type' && currentExercise.hint && (
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    Phonetic hint: <strong>{currentExercise.hint}</strong>
+                  </div>
+                )}
                 <input
                   ref={inputRef}
                   type="text"
@@ -507,7 +574,13 @@ export function LessonRunner({
                       handleCheck();
                     }
                   }}
-                  placeholder="Type your Czech answer here..."
+                  placeholder={
+                    currentExercise.type === 'dictation'
+                      ? 'Listen above and type what you hear...'
+                      : currentExercise.type === 'cloze'
+                        ? 'Type the missing Czech word...'
+                        : 'Type your Czech answer here...'
+                  }
                   className="w-full rounded-2xl border-2 border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-4 py-3.5 text-lg font-semibold text-stone-900 dark:text-stone-50 focus:outline-none focus:border-[#1D4E89]"
                 />
                 <DiacriticBar onInsert={insertDiacriticAtCursor} />
@@ -529,7 +602,9 @@ export function LessonRunner({
             <div className="mt-5 rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-800 p-4 flex items-start gap-3">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div className="text-sm text-emerald-900 dark:text-emerald-200">
-                <div className="font-bold">Výborně! (Excellent!)</div>
+                <div className="font-bold">
+                  {tolerantNote ? tolerantNote : 'Výborně! (Excellent!)'}
+                </div>
                 <div className="mt-0.5">{currentExercise.explanation}</div>
               </div>
             </div>
