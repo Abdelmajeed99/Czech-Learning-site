@@ -1,20 +1,50 @@
-import { BookOpen, CheckCircle2, Clock, Compass, Layers, Play, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Award,
+  BookOpen,
+  BookText,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Layers,
+  MessageSquare,
+  Play,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
 import { UNITS } from '../data/curriculum';
+import { UNIT_STORIES } from '../data/curriculumAddons';
+import { UNIT_DIALOGUES, UNIT_SENTENCE_CARDS } from '../data/unitEnhancements';
 import type { Lesson, NavTab, UserProgress } from '../types';
+import { speakCzech } from '../utils/speech';
+import { AudioButton } from './AudioButton';
+import { PlacementQuizModal } from './PlacementQuizModal';
+import { ShadowControl } from './ShadowControl';
 
 interface LearnPathViewProps {
   progress: UserProgress;
   nowMs: number;
   onStartLesson: (lesson: Lesson) => void;
   onNavigate: (tab: NavTab) => void;
+  onAddToSrs: (vocabIds: string[]) => void;
+  onApplyPlacement: (unlockThroughUnitNumber: number) => void;
 }
+
+type UnitDrawerTab = 'dialogue' | 'sentences' | 'story';
 
 export function LearnPathView({
   progress,
   nowMs,
   onStartLesson,
   onNavigate,
+  onAddToSrs,
+  onApplyPlacement,
 }: LearnPathViewProps) {
+  const [showPlacement, setShowPlacement] = useState(false);
+  const [openDrawer, setOpenDrawer] = useState<
+    Record<string, UnitDrawerTab | null>
+  >({});
+
   const totalLessons = UNITS.reduce((acc, u) => acc + u.lessons.length, 0);
   const completedCount = progress.completedLessonIds.length;
   const dueCardsCount = Object.values(progress.srsCards).filter(
@@ -27,6 +57,13 @@ export function LearnPathView({
       (l) => !progress.completedLessonIds.includes(l.id)
     ) ?? UNITS[0].lessons[0];
 
+  const toggleDrawer = (unitId: string, tab: UnitDrawerTab) => {
+    setOpenDrawer((prev) => ({
+      ...prev,
+      [unitId]: prev[unitId] === tab ? null : tab,
+    }));
+  };
+
   return (
     <div className="space-y-6">
       {/* Level 0 Hero Banner */}
@@ -35,7 +72,7 @@ export function LearnPathView({
           <div className="max-w-xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-[#C83E37]/10 text-[#C83E37] dark:text-rose-400 px-3 py-1 text-xs font-bold tracking-wide uppercase">
               <Sparkles className="w-3.5 h-3.5" />
-              Built for Level 0 → A1
+              Built for Level 0 → A2
             </div>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-stone-900 dark:text-stone-50 mt-3 leading-tight">
               Vítejte! Start Czech with confidence.
@@ -63,6 +100,15 @@ export function LearnPathView({
               >
                 <Compass className="w-4 h-4 text-[#1D4E89] dark:text-sky-400" />
                 Explore Czech Sounds First
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPlacement(true)}
+                className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 dark:border-stone-700 bg-white/80 dark:bg-stone-800 px-4 py-3 text-sm font-semibold text-stone-800 dark:text-stone-100 hover:border-[#1D4E89] transition cursor-pointer"
+              >
+                <Award className="w-4 h-4 text-[#D97706]" />
+                Placement Quiz
               </button>
             </div>
           </div>
@@ -124,6 +170,11 @@ export function LearnPathView({
           const unitDone = unit.lessons.filter((l) =>
             progress.completedLessonIds.includes(l.id)
           ).length;
+
+          const dialogue = UNIT_DIALOGUES[unit.id];
+          const sentences = UNIT_SENTENCE_CARDS.filter((s) => s.unitId === unit.id);
+          const story = UNIT_STORIES[unit.id];
+          const activeDrawer = openDrawer[unit.id] ?? null;
 
           return (
             <section
@@ -199,7 +250,7 @@ export function LearnPathView({
                             {lesson.estimatedMinutes} min
                           </span>
                           <span>•</span>
-                          <span>{lesson.vocabIds.length} words</span>
+                          <span>{lesson.exercises.length} exercises</span>
                           <span>•</span>
                           <span className="text-[#D97706]">+{lesson.xpReward} XP</span>
                         </div>
@@ -220,10 +271,211 @@ export function LearnPathView({
                   );
                 })}
               </div>
+
+              {/* Additive Unit Extras: Mini Dialogue, 5 Sentence Cards & A2 Short Story */}
+              {(dialogue || sentences.length > 0 || story) && (
+                <div className="mt-4 pt-3 border-t border-stone-100 dark:border-stone-800 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {dialogue && (
+                      <button
+                        type="button"
+                        onClick={() => toggleDrawer(unit.id, 'dialogue')}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                          activeDrawer === 'dialogue'
+                            ? 'border-[#1D4E89] bg-[#1D4E89] text-white'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-[#1D4E89]'
+                        }`}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Mini Dialogue ({dialogue.lines.length} lines)
+                      </button>
+                    )}
+                    {sentences.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleDrawer(unit.id, 'sentences')}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                          activeDrawer === 'sentences'
+                            ? 'border-[#1D4E89] bg-[#1D4E89] text-white'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-[#1D4E89]'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Sentence Cards ({sentences.length})
+                      </button>
+                    )}
+                    {story && (
+                      <button
+                        type="button"
+                        onClick={() => toggleDrawer(unit.id, 'story')}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                          activeDrawer === 'story'
+                            ? 'border-[#C83E37] bg-[#C83E37] text-white'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-[#C83E37]'
+                        }`}
+                      >
+                        <BookText className="w-3.5 h-3.5" />
+                        Short Story ({story.sentences.length} sentences)
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Drawer: Mini Dialogue */}
+                  {activeDrawer === 'dialogue' && dialogue && (
+                    <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF8F5] dark:bg-stone-800/50 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold uppercase text-[#1D4E89] dark:text-sky-400">
+                            {dialogue.setting}
+                          </div>
+                          <div className="font-bold text-stone-900 dark:text-stone-50">
+                            {dialogue.title}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void speakCzech(
+                              dialogue.lines.map((l) => l.cz).join(' '),
+                              progress.speechRate
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4E89] text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          Play Full Dialogue
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {dialogue.lines.map((line, i) => (
+                          <div
+                            key={i}
+                            className="rounded-xl bg-white dark:bg-stone-900 border border-stone-200/70 dark:border-stone-700/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div>
+                              <span className="text-[11px] font-bold uppercase text-[#C83E37] dark:text-rose-400">
+                                {line.speaker}:
+                              </span>{' '}
+                              <strong className="text-sm text-stone-900 dark:text-stone-100">
+                                {line.cz}
+                              </strong>
+                              <div className="text-xs text-stone-500 dark:text-stone-400">
+                                {line.en}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <AudioButton text={line.cz} rate={progress.speechRate} size="sm" />
+                              <ShadowControl text={line.cz} rate={progress.speechRate} compact />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Drawer: 5 Sentence Cards */}
+                  {activeDrawer === 'sentences' && sentences.length > 0 && (
+                    <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF8F5] dark:bg-stone-800/50 p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase text-stone-500">
+                          Unit Sentence Cards (Shadow & Collect to SRS)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onAddToSrs(sentences.map((s) => s.id))}
+                          className="rounded-xl bg-[#1D4E89] text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          + Collect All {sentences.length} Sentences
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {sentences.map((s) => (
+                          <div
+                            key={s.id}
+                            className="rounded-xl bg-white dark:bg-stone-900 border border-stone-200/70 dark:border-stone-700/70 p-3 space-y-2"
+                          >
+                            <div className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                              {s.czech}
+                            </div>
+                            <div className="text-xs text-stone-600 dark:text-stone-300">
+                              {s.english}
+                            </div>
+                            <div className="text-[11px] font-mono-ipa text-stone-400">
+                              {s.phonetic}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <AudioButton text={s.czech} rate={progress.speechRate} size="sm" />
+                              <ShadowControl text={s.czech} rate={progress.speechRate} compact />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Drawer: Short Story (A2 units) */}
+                  {activeDrawer === 'story' && story && (
+                    <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF8F5] dark:bg-stone-800/50 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold uppercase text-[#C83E37] dark:text-rose-400">
+                            {story.czechTitle}
+                          </div>
+                          <div className="font-bold text-stone-900 dark:text-stone-50">
+                            {story.title}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void speakCzech(
+                              story.sentences.map((s) => s.cz).join(' '),
+                              progress.speechRate
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#C83E37] text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          Listen Full Story
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {story.sentences.map((st, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl bg-white dark:bg-stone-900 border border-stone-200/70 dark:border-stone-700/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                                {idx + 1}. {st.cz}
+                              </div>
+                              <div className="text-xs text-stone-500 dark:text-stone-400">
+                                {st.en}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <AudioButton text={st.cz} rate={progress.speechRate} size="sm" />
+                              <ShadowControl text={st.cz} rate={progress.speechRate} compact />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           );
         })}
       </div>
+
+      {showPlacement && (
+        <PlacementQuizModal
+          soundEffects={progress.soundEffects}
+          onApplyPlacement={onApplyPlacement}
+          onClose={() => setShowPlacement(false)}
+        />
+      )}
     </div>
   );
 }

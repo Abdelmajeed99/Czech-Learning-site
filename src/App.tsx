@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookMarked,
   Compass,
+  Download,
   Flame,
   GraduationCap,
   Heart,
@@ -14,9 +15,11 @@ import {
   Sun,
   Target,
   TrendingUp,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { UNITS } from './data/curriculum';
 import type { Lesson, NavTab, SRSRating, UserProgress, VocabItem } from './types';
 import {
   addXpAndTouchStreak,
@@ -67,6 +70,8 @@ export function App() {
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>(() => getVoiceStatus());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -222,6 +227,70 @@ export function App() {
       setActiveLesson(null);
       setActiveTab('path');
     }
+  };
+
+  const handleExportProgress = () => {
+    const json = JSON.stringify(progress, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `cesky-start-progress-${dateStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupNotice('Exported progress backup JSON.');
+  };
+
+  const handleImportProgress = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<UserProgress>;
+      if (typeof parsed !== 'object' || parsed === null || !('srsCards' in parsed)) {
+        setBackupNotice('Invalid backup file format.');
+        return;
+      }
+      const defaults = getDefaultProgress();
+      setProgress({
+        ...defaults,
+        ...parsed,
+        srsCards: parsed.srsCards ?? {},
+        customVocab: parsed.customVocab ?? [],
+        completedLessonIds: parsed.completedLessonIds ?? [],
+      });
+      setNowMs(Date.now());
+      setBackupNotice('Imported progress backup successfully!');
+    } catch {
+      setBackupNotice('Could not read backup JSON file.');
+    }
+  };
+
+  const handleApplyPlacement = (unlockThroughUnitNumber: number) => {
+    setNowMs(Date.now());
+    setProgress((prev) => {
+      const completedSet = new Set(prev.completedLessonIds);
+      const srsCards = { ...prev.srsCards };
+      for (const unit of UNITS) {
+        if (unit.number <= unlockThroughUnitNumber) {
+          for (const lesson of unit.lessons) {
+            completedSet.add(lesson.id);
+            for (const vid of lesson.vocabIds) {
+              if (!srsCards[vid]) {
+                srsCards[vid] = createInitialSRSCard(vid);
+              }
+            }
+          }
+        }
+      }
+      return {
+        ...prev,
+        completedLessonIds: Array.from(completedSet),
+        srsCards,
+      };
+    });
   };
 
   return (
@@ -449,6 +518,37 @@ export function App() {
                   )}
                 </div>
 
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleExportProgress}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:border-[#1D4E89] cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => importFileRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:border-[#1D4E89] cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    Import JSON
+                  </button>
+                  <input
+                    ref={importFileRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleImportProgress}
+                    className="hidden"
+                  />
+                </div>
+                {backupNotice && (
+                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    {backupNotice}
+                  </div>
+                )}
+
                 {progress.xp > 0 && (
                   <button
                     type="button"
@@ -488,6 +588,8 @@ export function App() {
                     setNowMs(Date.now());
                     setActiveTab(tab);
                   }}
+                  onAddToSrs={handleAddToSrs}
+                  onApplyPlacement={handleApplyPlacement}
                 />
               )}
               {activeTab === 'sounds' && (

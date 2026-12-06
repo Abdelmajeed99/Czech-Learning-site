@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   BookOpen,
   Check,
@@ -196,6 +197,19 @@ export function FlashcardsView({
   }).length;
   const learningCount = Math.max(0, collectedCount - newCount - matureCount);
 
+  // Weak words: most-lapsed SRS cards sorted by lapses descending
+  const weakWords = useMemo(() => {
+    return allCatalog
+      .map((item) => ({ item, card: progress.srsCards[item.id] }))
+      .filter(
+        (entry): entry is { item: VocabItem; card: NonNullable<typeof entry.card> } =>
+          Boolean(entry.card && !entry.card.suspended && entry.card.lapses > 0)
+      )
+      .sort((a, b) => b.card.lapses - a.card.lapses);
+  }, [allCatalog, progress.srsCards]);
+
+  const [showWeakPanel, setShowWeakPanel] = useState(false);
+
   const filteredCards = useMemo(() => {
     const q = normalizeCzechForComparison(searchQuery, true);
     return allCatalog.filter((item) => {
@@ -354,6 +368,14 @@ export function FlashcardsView({
                   ● Mature (4d+): {matureCount}
                 </span>
                 <span className="text-rose-600 dark:text-rose-400">● Due now: {dueCount}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowWeakPanel((s) => !s)}
+                  className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  Weak words ({weakWords.length})
+                </button>
               </div>
             </div>
           </div>
@@ -384,6 +406,68 @@ export function FlashcardsView({
             </button>
           </div>
         </div>
+
+        {/* Weak Words Insights Panel */}
+        {showWeakPanel && (
+          <div className="mt-5 pt-4 border-t border-stone-200 dark:border-stone-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-stone-900 dark:text-stone-50 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  Weak Words (Most Lapsed SRS Cards)
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Cards you marked “Again” most often—give them extra listening & shadowing!
+                </p>
+              </div>
+              {weakWords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    startStudyQueue(
+                      'Weak Words Drill',
+                      weakWords.map((w) => w.item)
+                    )
+                  }
+                  className="rounded-xl bg-[#C83E37] hover:bg-[#ad322c] text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  Study Weak Words ({weakWords.length})
+                </button>
+              )}
+            </div>
+
+            {weakWords.length === 0 ? (
+              <div className="text-xs text-stone-500 dark:text-stone-400 italic">
+                No lapsed cards yet—any card you rate “Again” during Anki study will appear here.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {weakWords.slice(0, 9).map(({ item, card }) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-sm text-stone-900 dark:text-stone-100">
+                        {item.czech}
+                      </strong>
+                      <span className="rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 px-2 py-0.5 text-[10px] font-bold">
+                        {card.lapses} lapse{card.lapses === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-stone-600 dark:text-stone-300">
+                      {item.english}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <AudioButton text={item.czech} rate={progress.speechRate} size="sm" />
+                      <ShadowControl text={item.czech} rate={progress.speechRate} compact />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Sub-navigation: Collect & Browse vs Anki Decks */}
