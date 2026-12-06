@@ -5,24 +5,30 @@ import {
   Ear,
   Flame,
   Keyboard,
+  RotateCcw,
   Shapes,
+  Shuffle,
   Volume2,
   XCircle,
 } from 'lucide-react';
-import { VOCAB_LIST } from '../data/curriculum';
+import { UNITS, VOCAB_LIST } from '../data/curriculum';
 import { ACCUSATIVE_TRANSFORMER_ITEMS } from '../data/grammar';
-import type { Gender, VocabItem } from '../types';
-import { normalizeCzechForComparison } from '../utils/srs';
+import type { Exercise, Gender, VocabItem } from '../types';
+import {
+  findMissingDiacriticChars,
+  normalizeCzechForComparison,
+} from '../utils/srs';
 import { playFeedbackTone, speakCzech } from '../utils/speech';
 import { DiacriticBar } from './DiacriticBar';
 
 interface PracticeArenaViewProps {
   speechRate: 0.65 | 1;
   soundEffects: boolean;
+  completedLessonIds: string[];
   onAwardXp: (amount: number) => void;
 }
 
-type DrillMode = 'listening' | 'typing' | 'gender' | 'cafe';
+type DrillMode = 'listening' | 'typing' | 'gender' | 'cafe' | 'mixed';
 
 function pickRandom<T>(arr: T[], exclude?: T): T {
   const pool = exclude ? arr.filter((x) => x !== exclude) : arr;
@@ -32,11 +38,121 @@ function pickRandom<T>(arr: T[], exclude?: T): T {
 export function PracticeArenaView({
   speechRate,
   soundEffects,
+  completedLessonIds,
   onAwardXp,
 }: PracticeArenaViewProps) {
   const [mode, setMode] = useState<DrillMode>('listening');
   const [combo, setCombo] = useState(0);
   const [sessionXp, setSessionXp] = useState(0);
+
+  // Mixed review state (interleaves exercises from completed units, separate from SRS)
+  const completedUnitExercises = useMemo(() => {
+    const completedUnits = UNITS.filter((u) =>
+      u.lessons.some((l) => completedLessonIds.includes(l.id))
+    );
+    const sourceUnits = completedUnits.length > 0 ? completedUnits : [UNITS[0]];
+    const perUnitLists = sourceUnits.map((u) =>
+      u.lessons.flatMap((l) => l.exercises)
+    );
+    const maxLen = Math.max(0, ...perUnitLists.map((arr) => arr.length));
+    const interleaved: Exercise[] = [];
+    for (let i = 0; i < maxLen; i++) {
+      for (const list of perUnitLists) {
+        const ex = list[i];
+        if (ex) interleaved.push(ex);
+      }
+    }
+    return interleaved;
+  }, [completedLessonIds]);
+
+  const [mixedQueue, setMixedQueue] = useState<Exercise[]>(() =>
+    completedUnitExercises.slice(0, 10)
+  );
+  const [mixedIdx, setMixedIdx] = useState(0);
+  const [mixedOption, setMixedOption] = useState<string | null>(null);
+  const [mixedTyped, setMixedTyped] = useState('');
+  const [mixedTiles, setMixedTiles] = useState<number[]>([]);
+  const [mixedResult, setMixedResult] = useState<'idle' | 'correct' | 'wrong'>('idle');
+  const [mixedHint, setMixedHint] = useState<string | null>(null);
+  const mixedInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeMixed = mixedQueue[mixedIdx % Math.max(1, mixedQueue.length)];
+  const mixedTileBank = useMemo(() => {
+    if (!activeMixed || activeMixed.type !== 'tile-builder') return [];
+    return [
+      ...(activeMixed.targetTokens ?? []),
+      ...(activeMixed.distractorTokens ?? []),
+    ].sort();
+  }, [activeMixed]);
+
+  const startFreshMixed = () => {
+    const shuffled = [...completedUnitExercises].sort(() => Math.random() - 0.5);
+    setMixedQueue(shuffled.slice(0, 10));
+    setMixedIdx(0);
+    setMixedOption(null);
+    setMixedTyped('');
+    setMixedTiles([]);
+    setMixedResult('idle');
+    setMixedHint(null);
+  };
+
+  const checkMixed = () => {
+    if (!activeMixed || mixedResult !== 'idle') return;
+    let ok = false;
+    let note: string | null = null;
+
+    if (activeMixed.type === 'tile-builder') {
+      const built = mixedTiles.map((i) => mixedTileBank[i]).join(' ');
+      ok =
+        normalizeCzechForComparison(built) ===
+        normalizeCzechForComparison(activeMixed.answer);
+    } else if (
+      activeMixed.type === 'diacritic-type' ||
+      activeMixed.type === 'en-to-cz-type' ||
+      activeMixed.type === 'dictation' ||
+      activeMixed.type === 'cloze'
+    ) {
+      const exact =
+        normalizeCzechForComparison(mixedTyped, false) ===
+        normalizeCzechForComparison(activeMixed.answer, false);
+      const loose =
+        normalizeCzechForComparison(mixedTyped, true) ===
+        normalizeCzechForComparison(activeMixed.answer, true);
+      if (exact) {
+        ok = true;
+      } else if (loose) {
+        ok = true;
+        const missing = findMissingDiacriticChars(mixedTyped, activeMixed.answer);
+        note =
+          missing.length > 0
+            ? `Close, missing ${missing.join(', ')} (exact: ${activeMixed.answer})`
+            : `Close! Watch accents (exact: ${activeMixed.answer})`;
+      }
+    } else {
+      ok = mixedOption === activeMixed.answer;
+    }
+
+    setMixedResult(ok ? 'correct' : 'wrong');
+    setMixedHint(note);
+    if (ok) {
+      setCombo((c) => c + 1);
+      setSessionXp((x) => x + 12);
+      onAwardXp(12);
+      playFeedbackTone('correct', soundEffects);
+    } else {
+      setCombo(0);
+      playFeedbackTone('wrong', soundEffects);
+    }
+  };
+
+  const nextMixed = () => {
+    setMixedIdx((i) => (i + 1) % Math.max(1, mixedQueue.length));
+    setMixedOption(null);
+    setMixedTyped('');
+    setMixedTiles([]);
+    setMixedResult('idle');
+    setMixedHint(null);
+  };
 
   // Listening state
   const [listenTarget, setListenTarget] = useState<VocabItem>(() => VOCAB_LIST[0]);
@@ -240,13 +356,14 @@ export function PracticeArenaView({
       </div>
 
       {/* Mode Selector */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         {(
           [
             { id: 'listening', label: 'Listening Ear', icon: Ear },
             { id: 'typing', label: 'Diacritic Typing', icon: Keyboard },
             { id: 'gender', label: 'Ten / Ta / To', icon: Shapes },
             { id: 'cafe', label: 'Café Ordering', icon: Coffee },
+            { id: 'mixed', label: 'Mixed Review', icon: Shuffle },
           ] as const
         ).map((m) => {
           const Icon = m.icon;
@@ -570,6 +687,181 @@ export function PracticeArenaView({
               </button>
             </div>
           )}
+        </div>
+      )}
+      {/* DRILL 5: MIXED REVIEW (INTERLEAVED COMPLETED UNITS) */}
+      {mode === 'mixed' && activeMixed && (
+        <div className="rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 shadow-xs space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-sky-400">
+                Mixed Review · Interleaved Units (Non-SRS)
+              </span>
+              <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                {completedLessonIds.length === 0
+                  ? 'Practicing Unit 0 starter mix — complete more lessons to expand!'
+                  : `Interleaving exercises across ${completedLessonIds.length} completed lesson(s)`}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={startFreshMixed}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#C83E37] hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reshuffle 10
+            </button>
+          </div>
+
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50">
+            {activeMixed.prompt}
+          </h2>
+
+          {activeMixed.audioText && (
+            <button
+              type="button"
+              onClick={() => void speakCzech(activeMixed.audioText!, speechRate)}
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#1D4E89] text-white px-5 py-2.5 text-sm font-bold cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4" />
+              Play Audio
+            </button>
+          )}
+
+          {activeMixed.clozeTemplate && (
+            <div className="rounded-2xl border border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 p-4 font-display text-xl font-bold">
+              {activeMixed.clozeTemplate}
+              {activeMixed.hint && (
+                <div className="text-xs font-sans font-normal text-stone-500 mt-1">
+                  Hint: {activeMixed.hint}
+                </div>
+              )}
+            </div>
+          )}
+
+          {(activeMixed.type === 'choice' ||
+            activeMixed.type === 'audio-choice' ||
+            activeMixed.type === 'gender-sort') && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {activeMixed.options?.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  disabled={mixedResult !== 'idle'}
+                  onClick={() => setMixedOption(opt)}
+                  className={`rounded-2xl border-2 p-3.5 text-left font-semibold cursor-pointer ${
+                    mixedResult !== 'idle' && opt === activeMixed.answer
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
+                      : mixedOption === opt
+                        ? 'border-[#1D4E89] bg-[#1D4E89]/10'
+                        : 'border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeMixed.type === 'tile-builder' && (
+            <div className="space-y-3">
+              <div className="min-h-14 rounded-2xl border-2 border-dashed border-stone-300 dark:border-stone-700 p-3 flex flex-wrap gap-2">
+                {mixedTiles.map((idx, pos) => (
+                  <button
+                    key={`${idx}-${pos}`}
+                    type="button"
+                    onClick={() =>
+                      setMixedTiles((prev) => prev.filter((_, p) => p !== pos))
+                    }
+                    className="rounded-xl bg-[#1D4E89] text-white px-3 py-1.5 text-sm font-bold cursor-pointer"
+                  >
+                    {mixedTileBank[idx]}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {mixedTileBank.map((tok, idx) => (
+                  <button
+                    key={`${tok}-${idx}`}
+                    type="button"
+                    disabled={mixedTiles.includes(idx) || mixedResult !== 'idle'}
+                    onClick={() => setMixedTiles((prev) => [...prev, idx])}
+                    className="rounded-xl border border-stone-300 dark:border-stone-700 px-3 py-1.5 text-sm font-bold disabled:opacity-25 cursor-pointer"
+                  >
+                    {tok}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(activeMixed.type === 'diacritic-type' ||
+            activeMixed.type === 'en-to-cz-type' ||
+            activeMixed.type === 'dictation' ||
+            activeMixed.type === 'cloze') && (
+            <div className="space-y-3">
+              <input
+                ref={mixedInputRef}
+                type="text"
+                value={mixedTyped}
+                disabled={mixedResult !== 'idle'}
+                onChange={(e) => setMixedTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && mixedTyped.trim() && mixedResult === 'idle') {
+                    checkMixed();
+                  }
+                }}
+                placeholder="Type Czech answer..."
+                className="w-full rounded-2xl border-2 border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 px-4 py-3 text-lg font-semibold"
+              />
+              <DiacriticBar
+                onInsert={(ch) => {
+                  if (mixedResult !== 'idle') return;
+                  setMixedTyped((t) => t + ch);
+                }}
+              />
+            </div>
+          )}
+
+          {mixedResult !== 'idle' && (
+            <div
+              className={`rounded-2xl p-4 text-sm font-semibold ${
+                mixedResult === 'correct'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div>
+                {mixedResult === 'correct'
+                  ? mixedHint ?? 'Výborně!'
+                  : `Answer: ${activeMixed.answer}`}
+              </div>
+              <div className="text-xs font-normal mt-1">{activeMixed.explanation}</div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-stone-400">
+              Question {(mixedIdx % mixedQueue.length) + 1} of {mixedQueue.length}
+            </span>
+            {mixedResult === 'idle' ? (
+              <button
+                type="button"
+                onClick={checkMixed}
+                className="rounded-xl bg-[#1D4E89] text-white px-5 py-2.5 text-sm font-bold cursor-pointer"
+              >
+                Check
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={nextMixed}
+                className="rounded-xl bg-[#C83E37] text-white px-5 py-2.5 text-sm font-bold cursor-pointer"
+              >
+                Next →
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

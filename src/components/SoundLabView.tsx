@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Ear, Sparkles, Volume2 } from 'lucide-react';
+import { Award, Ear, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import {
   CZECH_ALPHABET,
   GOLDEN_RULES,
   MINIMAL_PAIRS,
+  PRONUNCIATION_GAME_POOL,
   R_HACEK_STEPS,
+  type PronunciationContrastRound,
 } from '../data/phonetics';
 import type { AlphabetEntry } from '../types';
 import { AudioButton } from './AudioButton';
@@ -15,8 +17,21 @@ interface SoundLabViewProps {
   soundEffects: boolean;
 }
 
-type SoundTab = 'rules' | 'alphabet' | 'pairs' | 'r-hacek';
+type SoundTab = 'rules' | 'alphabet' | 'pairs' | 'r-hacek' | 'game';
 type AlphaFilter = 'all' | 'diacritics' | 'vowels' | 'soft';
+
+interface GameRoundInstance {
+  roundData: PronunciationContrastRound;
+  targetIdx: number;
+}
+
+function generate10Rounds(): GameRoundInstance[] {
+  const shuffled = [...PRONUNCIATION_GAME_POOL].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, 10).map((roundData) => ({
+    roundData,
+    targetIdx: Math.floor(Math.random() * roundData.options.length),
+  }));
+}
 
 export function SoundLabView({ speechRate, soundEffects }: SoundLabViewProps) {
   const [tab, setTab] = useState<SoundTab>('rules');
@@ -30,6 +45,53 @@ export function SoundLabView({ speechRate, soundEffects }: SoundLabViewProps) {
   const [earPairIdx, setEarPairIdx] = useState(0);
   const [earTargetLong, setEarTargetLong] = useState(false);
   const [earFeedback, setEarFeedback] = useState<'idle' | 'correct' | 'wrong'>('idle');
+
+  // 10-round Pronunciation Game state
+  const [gameRounds, setGameRounds] = useState<GameRoundInstance[]>(() =>
+    generate10Rounds()
+  );
+  const [gameIdx, setGameIdx] = useState(0);
+  const [gamePickedIdx, setGamePickedIdx] = useState<number | null>(null);
+  const [gameScore, setGameScore] = useState(0);
+  const [gameFinished, setGameFinished] = useState(false);
+
+  const activeGameRound = gameRounds[gameIdx];
+
+  const startNewGameSession = () => {
+    const next = generate10Rounds();
+    setGameRounds(next);
+    setGameIdx(0);
+    setGamePickedIdx(null);
+    setGameScore(0);
+    setGameFinished(false);
+    const first = next[0];
+    if (first) {
+      void speakCzech(first.roundData.options[first.targetIdx].word, speechRate);
+    }
+  };
+
+  const handleGamePick = (idx: number) => {
+    if (gamePickedIdx !== null || !activeGameRound) return;
+    setGamePickedIdx(idx);
+    const correct = idx === activeGameRound.targetIdx;
+    if (correct) setGameScore((s) => s + 1);
+    playFeedbackTone(correct ? 'correct' : 'wrong', soundEffects);
+  };
+
+  const handleNextGameRound = () => {
+    if (gameIdx + 1 >= gameRounds.length) {
+      setGameFinished(true);
+      playFeedbackTone('complete', soundEffects);
+    } else {
+      const nextIdx = gameIdx + 1;
+      setGameIdx(nextIdx);
+      setGamePickedIdx(null);
+      const nextRound = gameRounds[nextIdx];
+      if (nextRound) {
+        void speakCzech(nextRound.roundData.options[nextRound.targetIdx].word, speechRate);
+      }
+    }
+  };
 
   const filteredAlphabet = CZECH_ALPHABET.filter((entry) => {
     if (alphaFilter === 'diacritics') return Boolean(entry.diacritic);
@@ -80,6 +142,7 @@ export function SoundLabView({ speechRate, soundEffects }: SoundLabViewProps) {
               { id: 'alphabet', label: '42-Letter Chart' },
               { id: 'pairs', label: 'Short vs. Long' },
               { id: 'r-hacek', label: 'Ř Trainer' },
+              { id: 'game', label: 'Pronunciation Game' },
             ] as const
           ).map((item) => (
             <button
@@ -493,6 +556,144 @@ export function SoundLabView({ speechRate, soundEffects }: SoundLabViewProps) {
               </div>
             ))}
           </div>
+        </div>
+      )}
+      {/* TAB 5: 10-ROUND PRONUNCIATION GAME */}
+      {tab === 'game' && (
+        <div className="max-w-2xl mx-auto rounded-3xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 shadow-xs">
+          {gameFinished ? (
+            <div className="text-center space-y-4">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Award className="w-8 h-8" />
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-900 dark:text-stone-50">
+                Pronunciation Game Complete!
+              </h2>
+              <p className="text-base text-stone-600 dark:text-stone-300">
+                You scored <strong>{gameScore} / {gameRounds.length}</strong> across minimal pairs, ř vs. r, č/š/ž, ch vs. h, and vowel length!
+              </p>
+              <button
+                type="button"
+                onClick={startNewGameSession}
+                className="inline-flex items-center gap-2 rounded-2xl bg-[#C83E37] hover:bg-[#ad322c] text-white px-6 py-3 text-sm font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Play Another 10 Rounds
+              </button>
+            </div>
+          ) : (
+            activeGameRound && (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="rounded-full bg-[#1D4E89]/10 text-[#1D4E89] dark:text-sky-300 px-3 py-1">
+                    {activeGameRound.roundData.category}
+                  </span>
+                  <span className="text-stone-500 dark:text-stone-400">
+                    Round {gameIdx + 1} of {gameRounds.length} · Score: {gameScore}
+                  </span>
+                </div>
+
+                <h2 className="font-display text-2xl font-bold text-stone-900 dark:text-stone-50">
+                  {activeGameRound.roundData.prompt}
+                </h2>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void speakCzech(
+                        activeGameRound.roundData.options[activeGameRound.targetIdx].word,
+                        speechRate
+                      )
+                    }
+                    className="inline-flex items-center gap-2.5 rounded-2xl bg-[#1D4E89] hover:bg-[#163d6b] text-white px-5 py-3 text-sm font-bold shadow-xs cursor-pointer"
+                  >
+                    <Volume2 className="w-5 h-5" />
+                    Play Czech Audio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void speakCzech(
+                        activeGameRound.roundData.options[activeGameRound.targetIdx].word,
+                        0.65
+                      )
+                    }
+                    className="rounded-2xl border border-stone-200 dark:border-stone-700 px-4 py-3 text-xs font-bold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                  >
+                    Slow (0.65×)
+                  </button>
+                </div>
+
+                <div
+                  className={`grid gap-3 ${
+                    activeGameRound.roundData.options.length === 3
+                      ? 'grid-cols-1 sm:grid-cols-3'
+                      : 'grid-cols-1 sm:grid-cols-2'
+                  }`}
+                >
+                  {activeGameRound.roundData.options.map((opt, idx) => {
+                    const isPicked = gamePickedIdx === idx;
+                    const isCorrect = idx === activeGameRound.targetIdx;
+                    let cls =
+                      'border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800 hover:border-[#1D4E89]';
+                    if (gamePickedIdx !== null) {
+                      if (isCorrect) {
+                        cls =
+                          'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200';
+                      } else if (isPicked) {
+                        cls =
+                          'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200';
+                      }
+                    }
+                    return (
+                      <button
+                        key={opt.word}
+                        type="button"
+                        disabled={gamePickedIdx !== null}
+                        onClick={() => handleGamePick(idx)}
+                        className={`rounded-2xl border-2 p-4 text-left transition cursor-pointer ${cls}`}
+                      >
+                        <div className="font-display text-2xl font-bold">{opt.word}</div>
+                        <div className="font-mono-ipa text-xs opacity-75 mt-0.5">
+                          {opt.ipa}
+                        </div>
+                        <div className="text-xs font-medium mt-1 opacity-85">
+                          {opt.meaning}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {gamePickedIdx !== null && (
+                  <div className="rounded-2xl border border-stone-200 dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-800/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs sm:text-sm text-stone-700 dark:text-stone-200">
+                      <strong
+                        className={
+                          gamePickedIdx === activeGameRound.targetIdx
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }
+                      >
+                        {gamePickedIdx === activeGameRound.targetIdx
+                          ? 'Správně! '
+                          : `That was "${activeGameRound.roundData.options[activeGameRound.targetIdx].word}". `}
+                      </strong>
+                      {activeGameRound.roundData.note}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleNextGameRound}
+                      className="shrink-0 rounded-xl bg-[#C83E37] hover:bg-[#ad322c] text-white px-5 py-2.5 text-xs font-bold cursor-pointer"
+                    >
+                      {gameIdx + 1 >= gameRounds.length ? 'Finish Session' : 'Next Round →'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          )}
         </div>
       )}
     </div>

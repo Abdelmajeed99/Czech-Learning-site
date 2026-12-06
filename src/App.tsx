@@ -527,6 +527,7 @@ export function App() {
                 <PracticeArenaView
                   speechRate={progress.speechRate}
                   soundEffects={progress.soundEffects}
+                  completedLessonIds={progress.completedLessonIds}
                   onAwardXp={handleAwardXp}
                 />
               )}

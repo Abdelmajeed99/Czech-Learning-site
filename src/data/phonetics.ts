@@ -199,6 +199,138 @@ export const MINIMAL_PAIRS: MinimalPair[] = [
   },
 ];
 
+export interface PronunciationContrastRound {
+  id: string;
+  category: 'Minimal Pair' | 'Ř vs R' | 'Č / Š / Ž' | 'CH vs H' | 'Long vs Short';
+  prompt: string;
+  options: { word: string; meaning: string; ipa: string }[];
+  note: string;
+}
+
+export const PRONUNCIATION_GAME_POOL: PronunciationContrastRound[] = [
+  {
+    id: 'pg-pet-pit',
+    category: 'Minimal Pair',
+    prompt: 'Which word did you hear?',
+    options: [
+      { word: 'pět', meaning: 'five', ipa: '[pjɛt]' },
+      { word: 'pít', meaning: 'to drink', ipa: '[piːt]' },
+    ],
+    note: '"pět" has a palatal y-glide (pyet), while "pít" has a long clean ee sound.',
+  },
+  {
+    id: 'pg-kosa-koza',
+    category: 'Minimal Pair',
+    prompt: 'Voiceless [s] vs voiced [z] — which word did you hear?',
+    options: [
+      { word: 'kosa', meaning: 'scythe / blackbird (slang cold)', ipa: '[ˈkosa]' },
+      { word: 'koza', meaning: 'goat', ipa: '[ˈkoza]' },
+    ],
+    note: 'Clean [s] in "kosa" vs buzzing voiced [z] in "koza".',
+  },
+  {
+    id: 'pg-rad-rzad',
+    category: 'Ř vs R',
+    prompt: 'Plain rolled R vs Czech Ř — which word did you hear?',
+    options: [
+      { word: 'rád', meaning: 'glad / fond of', ipa: '[raːt]' },
+      { word: 'řád', meaning: 'order / rule', ipa: '[r̝aːt]' },
+    ],
+    note: '"řád" adds simultaneous "zh" friction onto the rolled r.',
+  },
+  {
+    id: 'pg-hory-hori',
+    category: 'Ř vs R',
+    prompt: 'R vs Ř — which word did you hear?',
+    options: [
+      { word: 'hory', meaning: 'mountains', ipa: '[ˈɦorɪ]' },
+      { word: 'hoří', meaning: 'it is burning!', ipa: '[ˈɦor̝iː]' },
+    ],
+    note: '"hory" has plain r + short y; "hoří" has buzzing ř + long í.',
+  },
+  {
+    id: 'pg-sit-zit',
+    category: 'Č / Š / Ž',
+    prompt: 'Voiceless Š [ʃ] vs voiced Ž [ʒ] — which word did you hear?',
+    options: [
+      { word: 'šít', meaning: 'to sew', ipa: '[ʃiːt]' },
+      { word: 'žít', meaning: 'to live', ipa: '[ʒiːt]' },
+    ],
+    note: 'Whispered "sh" in "šít" vs voiced "zh" in "žít".',
+  },
+  {
+    id: 'pg-cas-sal-zar',
+    category: 'Č / Š / Ž',
+    prompt: 'Which soft consonant did you hear?',
+    options: [
+      { word: 'čáp', meaning: 'stork', ipa: '[t͡ʃaːp]' },
+      { word: 'šál', meaning: 'scarf', ipa: '[ʃaːl]' },
+      { word: 'žár', meaning: 'intense heat', ipa: '[ʒaːr]' },
+    ],
+    note: 'Č = ch, Š = sh, Ž = zh (measure).',
+  },
+  {
+    id: 'pg-hlad-chlad',
+    category: 'CH vs H',
+    prompt: 'Soft voiced H vs throaty CH — which word did you hear?',
+    options: [
+      { word: 'hlad', meaning: 'hunger', ipa: '[ɦlat]' },
+      { word: 'chlad', meaning: 'cold / chill', ipa: '[xlat]' },
+    ],
+    note: '"hlad" uses a soft breathy h; "chlad" scrapes lightly in the throat like Scottish "loch".',
+  },
+  {
+    id: 'pg-hod-chod',
+    category: 'CH vs H',
+    prompt: 'H vs CH — which word did you hear?',
+    options: [
+      { word: 'hod', meaning: 'throw', ipa: '[ɦot]' },
+      { word: 'chod', meaning: 'gait / operation', ipa: '[xot]' },
+    ],
+    note: 'Feel the throat friction in "chod" vs smooth voiced breath in "hod".',
+  },
+  {
+    id: 'pg-byt-byyt',
+    category: 'Long vs Short',
+    prompt: 'Short vs Long vowel — which word did you hear?',
+    options: [
+      { word: 'byt', meaning: 'apartment', ipa: '[bɪt]' },
+      { word: 'být', meaning: 'to be', ipa: '[biːt]' },
+    ],
+    note: 'Short "byt" is quick; "být" holds the vowel twice as long.',
+  },
+  {
+    id: 'pg-pas-paas',
+    category: 'Long vs Short',
+    prompt: 'Short vs Long vowel — which word did you hear?',
+    options: [
+      { word: 'pas', meaning: 'passport', ipa: '[pas]' },
+      { word: 'pás', meaning: 'belt / zone', ipa: '[paːs]' },
+    ],
+    note: 'Hold the "a" in "pás" ~2× longer than in "pas".',
+  },
+  {
+    id: 'pg-domu-domuu',
+    category: 'Long vs Short',
+    prompt: 'Short vs Long ending — which word did you hear?',
+    options: [
+      { word: 'domu', meaning: 'of the house', ipa: '[ˈdomu]' },
+      { word: 'domů', meaning: 'homeward', ipa: '[ˈdomuː]' },
+    ],
+    note: 'Kroužek ů stretches the final "oo" sound in "domů".',
+  },
+  {
+    id: 'pg-rada-raada',
+    category: 'Long vs Short',
+    prompt: 'Short vs Long A — which word did you hear?',
+    options: [
+      { word: 'rada', meaning: 'advice / council', ipa: '[ˈrada]' },
+      { word: 'ráda', meaning: 'happy (fem.)', ipa: '[ˈraːda]' },
+    ],
+    note: 'First syllable stays stressed in both; only vowel length changes!',
+  },
+];
+
 export const R_HACEK_STEPS = [
   {
     step: 1,
